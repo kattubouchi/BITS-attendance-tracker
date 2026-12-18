@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<div class="auth">
+  <h1>Sign in</h1>
+  <p class="muted">Track lecture, tutorial and practical attendance against the {{ REQ_PCT }}% rule.</p>
+  {% if google_enabled %}
+  <a class="btn google block" href="{{ url_for('google_login', next=request.args.get('next')) }}">
+    {% include "_google_icon.html" %} Continue with Google
+  </a>
+  <p class="muted small center">New here? Your account is created the first time you sign in.</p>
+  {% else %}
+  <div class="flash error">Sign-in isn't set up yet: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are missing.</div>
+  {% endif %}
+</div>
+{% endblock %}

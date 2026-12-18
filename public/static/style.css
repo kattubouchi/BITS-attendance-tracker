@@ -123,7 +123,6 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 /* Google's dark button style; the logo must keep its own colours */
 .btn.google { background: #131314; color: #e3e3e3; border: 1px solid #8e918f; gap: 10px; }
 .btn.google:hover { background: var(--card); }
-.or { text-align: center; color: var(--text-2); font-size: 14px; }
 
 /* ---------- forms ---------- */
 .form { display: flex; flex-direction: column; gap: 14px; }

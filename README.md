@@ -1,8 +1,8 @@
 # Attendance tracker
 
 Flask + SQLite attendance tracker for the 50% rule, tracked separately for
-**Lectures + Tutorials** and **Practicals**. Each student signs in with Google or
-a username and password, and only sees their own semester, timetable, holidays and marks.
+**Lectures + Tutorials** and **Practicals**. Students sign in with Google, and
+each one only sees their own semester, timetable, holidays and marks.
 
 ## Files
 
@@ -20,6 +20,7 @@ a username and password, and only sees their own semester, timetable, holidays a
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+export GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...   # from step 3 below
 flask --app app run --debug
 ```
 
@@ -52,14 +53,16 @@ the repo** (Framework preset: *Other*, no build command). Before deploying, add
 | `SECRET_KEY` | output of `python3 -c "import secrets; print(secrets.token_hex(32))"` |
 | `TURSO_DATABASE_URL` | from step 1 |
 | `TURSO_AUTH_TOKEN` | from step 1 |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` *(optional)* | turns on Google sign-in, see step 3 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from step 3, added after the first deploy |
 | `APP_TZ` *(optional)* | defaults to `Asia/Kolkata`; decides what "today" is |
 
 Or from the CLI: `npm i -g vercel && vercel && vercel env add SECRET_KEY ...  && vercel --prod`.
 
 You get a free `https://<project>.vercel.app` URL.
 
-### 3. Turn on Google sign-in (optional)
+### 3. Turn on Google sign-in (required)
+
+Google is the only way to sign in, so nobody can use the app until this is done.
 
 1. In [Google Cloud Console](https://console.cloud.google.com), create a project and open
    **Google Auth Platform**. Set an app name and support email, with audience **External**.

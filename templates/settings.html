@@ -19,26 +19,7 @@
 
 <h2>Account</h2>
 <div class="card form">
-  <div class="list-row flush"><span>Signed in as</span><strong>{{ session.username }}</strong></div>
-  {% if account.has_google %}
-  <div class="list-row flush"><span>Google</span><span class="muted">{{ account.email or 'Connected' }}</span></div>
-  {% elif google_enabled %}
-  <form method="post" action="{{ url_for('google_connect') }}">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <button class="btn google block">{% include "_google_icon.html" %} Connect Google</button>
-    <p class="muted small">Sign in with Google from then on, even if you forget your password.</p>
-  </form>
-  {% endif %}
-  {% if account.has_password %}
-  <form method="post" action="{{ url_for('settings_password') }}" class="form">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <div class="row2">
-      <label>Current password <input type="password" name="current_password" required autocomplete="current-password"></label>
-      <label>New password <input type="password" name="new_password" required minlength="6" autocomplete="new-password"></label>
-    </div>
-    <button class="btn">Change password</button>
-  </form>
-  {% endif %}
+  <div class="list-row flush"><span>Signed in as</span><strong>{{ account.email or session.username }}</strong></div>
   <form method="post" action="{{ url_for('logout') }}">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <button class="btn block">Sign out</button>

@@ -5,13 +5,12 @@
 CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     username      TEXT    NOT NULL UNIQUE COLLATE NOCASE,
-    password_hash TEXT    NOT NULL,
+    password_hash TEXT    NOT NULL DEFAULT '',  -- unused: sign-in is Google only
     created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
 -- Google accounts linked to users. google_sub is Google's permanent account id
--- (emails can change). A user created through Google has an empty password_hash,
--- which never matches any password.
+-- (emails can change).
 CREATE TABLE IF NOT EXISTS google_accounts (
     google_sub TEXT    PRIMARY KEY,
     user_id    INTEGER NOT NULL UNIQUE REFERENCES users(id),

@@ -25,7 +25,6 @@ from zoneinfo import ZoneInfo
 import requests
 from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
                    request, session, url_for)
-from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
 
@@ -53,7 +52,7 @@ TZ = ZoneInfo(os.environ.get("APP_TZ", "Asia/Kolkata"))  # decides what "today" 
 REQUIRED = Fraction(min(99, max(1, int(os.environ.get("REQUIRED_PERCENT", "50")))), 100)
 REQ_PCT = int(REQUIRED * 100)
 
-# Google sign-in is optional: the buttons only appear when both values are set.
+# Google is the only way to sign in, so both values are required.
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
@@ -64,7 +63,6 @@ BUCKET_OF = {"lecture": "lt", "tutorial": "lt", "practical": "pr"}
 BUCKETS = [("lt", "Lectures + Tutorials"), ("pr", "Practicals")]
 NAV = [("dashboard", "Dashboard"), ("attendance", "Attendance"), ("timetable", "Timetable"),
        ("holidays", "Holidays"), ("settings", "Settings")]
-USERNAME_RE = re.compile(r"[a-z0-9_.-]{3,32}")
 TIME_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
@@ -389,75 +387,32 @@ def bad_request(e):
 # =============================================================================
 # Auth
 # =============================================================================
-@app.route("/login", methods=["GET", "POST"])
+@app.get("/login")
 def login():
-    error = None
-    if request.method == "POST":
-        u = request.form.get("username", "").strip().lower()
-        row = db.one("SELECT id, username, password_hash FROM users WHERE username = ?", (u,))
-        if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
-            start_session(row["id"], row["username"])
-            return redirect(safe_next(request.args.get("next")))
-        error = "Wrong username or password."
-    return render_template("auth.html", mode="login", error=error)
-
-
-@app.route("/register", methods=["GET", "POST"])
-def register():
-    error = None
-    if request.method == "POST":
-        u = request.form.get("username", "").strip().lower()
-        p = request.form.get("password", "")
-        if not USERNAME_RE.fullmatch(u):
-            error = "Username: 3–32 characters, letters, numbers, . _ - only."
-        elif len(p) < 6:
-            error = "Password must be at least 6 characters."
-        elif p != request.form.get("password2", ""):
-            error = "Passwords don't match."
-        else:
-            try:
-                r = db.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)",
-                               (u, generate_password_hash(p)))
-            except db.IntegrityError:
-                error = "That username is taken."
-            else:
-                start_session(r.lastrowid, u)
-                return redirect(url_for("setup"))
-    return render_template("auth.html", mode="register", error=error)
+    return render_template("login.html")
 
 
 # ---- Google sign-in (OpenID Connect authorization-code flow)
 #   1. /auth/google           -> send the browser to Google with a one-time state + nonce
 #   2. Google                 -> sends it back to /auth/google/callback with a code
-#   3. /auth/google/callback  -> swap the code for an ID token, then sign in or link
+#   3. /auth/google/callback  -> swap the code for an ID token, then sign in
 def google_redirect_uri():
     """Must exactly match a redirect URI registered in Google Cloud."""
     scheme = "https" if os.environ.get("VERCEL") else request.scheme
     return url_for("google_callback", _external=True, _scheme=scheme)
 
 
-def start_google(link_uid=None):
+@app.get("/auth/google")
+def google_login():
     if not GOOGLE_ENABLED:
-        abort(404)
+        return redirect(url_for("login"))
     flow = {"state": secrets.token_urlsafe(24), "nonce": secrets.token_urlsafe(24),
-            "link": link_uid, "next": request.args.get("next", "")[:200]}
+            "next": request.args.get("next", "")[:200]}
     session["google"] = flow
     return redirect("https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
         "client_id": GOOGLE_CLIENT_ID, "redirect_uri": google_redirect_uri(),
         "response_type": "code", "scope": "openid email",
         "state": flow["state"], "nonce": flow["nonce"], "prompt": "select_account"}))
-
-
-@app.get("/auth/google")
-def google_login():
-    return start_google()
-
-
-@app.post("/auth/google/connect")
-@login_required
-def google_connect():
-    """Link Google to the account that is already signed in (from Settings)."""
-    return start_google(link_uid=g.uid)
 
 
 def fetch_google_claims(code, nonce):
@@ -511,10 +466,9 @@ def create_google_user(sub, email):
 @app.get("/auth/google/callback")
 def google_callback():
     if not GOOGLE_ENABLED:
-        abort(404)
+        return redirect(url_for("login"))
     flow = session.pop("google", None) or {}  # single use
-    link_uid = flow.get("link")
-    back = url_for("settings" if g.uid else "login")
+    back = url_for("login")
     # The state proves this reply belongs to a sign-in started in this same browser.
     if not flow or not secrets.compare_digest(request.args.get("state", "").encode(), flow["state"].encode()):
         flash("That Google sign-in expired. Please try again.", "error")
@@ -529,19 +483,6 @@ def google_callback():
 
     sub, email = claims["sub"], claims.get("email", "")
     user = db.one(GOOGLE_USER_SQL, (sub,))
-    if link_uid:
-        if link_uid != g.uid:
-            flash("You signed out before finishing. Please try again.", "error")
-        elif user and user["id"] != g.uid:
-            flash("That Google account is already used by another account here.", "error")
-        elif not user:
-            try:
-                db.execute(LINK_SQL, (sub, g.uid, email))
-                flash("Google connected. You can now sign in with it.", "ok")
-            except db.IntegrityError:
-                flash("A Google account is already connected.", "error")
-        return redirect(back)
-
     user = user or create_google_user(sub, email)
     start_session(user["id"], user["username"])
     return redirect(safe_next(flow.get("next")))
@@ -852,8 +793,7 @@ def holidays_delete():
 def settings():
     sem, (past, account) = load(
         ("SELECT * FROM semester WHERE user_id = ? AND is_active = 0 ORDER BY id DESC", (g.uid,)),
-        ("SELECT u.password_hash <> '' AS has_password, ga.google_sub IS NOT NULL AS has_google, ga.email "
-         "FROM users u LEFT JOIN google_accounts ga ON ga.user_id = u.id WHERE u.id = ?", (g.uid,)))
+        ("SELECT ga.email FROM users u LEFT JOIN google_accounts ga ON ga.user_id = u.id WHERE u.id = ?", (g.uid,)))
     if not account:  # signed-in cookie for a user that no longer exists
         session.clear()
         return redirect(url_for("login"))
@@ -873,21 +813,6 @@ def settings_semester():
         db.execute("UPDATE semester SET start_date = ?, end_date = ? WHERE user_id = ? AND is_active = 1",
                    (s.isoformat(), e.isoformat(), g.uid))
         flash("Semester dates saved.", "ok")
-    return redirect(url_for("settings"))
-
-
-@app.post("/settings/password")
-@login_required
-def settings_password():
-    row = db.one("SELECT password_hash FROM users WHERE id = ?", (g.uid,))
-    new = request.form.get("new_password", "")
-    if not row or not check_password_hash(row["password_hash"], request.form.get("current_password", "")):
-        flash("Current password is wrong.", "error")
-    elif len(new) < 6:
-        flash("New password must be at least 6 characters.", "error")
-    else:
-        db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(new), g.uid))
-        flash("Password changed.", "ok")
     return redirect(url_for("settings"))
 
 
