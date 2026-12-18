@@ -8,16 +8,21 @@ Every timetable slot on every date is one class (back-to-back repeats are NOT me
 
 Run locally:  flask --app app run --debug
 """
+import base64
 import hashlib
+import json
 import math
 import os
 import re
 import secrets
+import time
 from datetime import date, datetime, timedelta
 from fractions import Fraction
 from functools import wraps
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
+import requests
 from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -47,6 +52,11 @@ app.config.update(
 TZ = ZoneInfo(os.environ.get("APP_TZ", "Asia/Kolkata"))  # decides what "today" is
 REQUIRED = Fraction(min(99, max(1, int(os.environ.get("REQUIRED_PERCENT", "50")))), 100)
 REQ_PCT = int(REQUIRED * 100)
+
+# Google sign-in is optional: the buttons only appear when both values are set.
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 TYPES = {"lecture": "Lecture", "tutorial": "Tutorial", "practical": "Practical"}
@@ -333,7 +343,7 @@ def csrf_token():
 @app.context_processor
 def inject():
     return {"csrf_token": csrf_token, "NAV": NAV, "asset_v": ASSET_V, "WEEKDAYS": WEEKDAYS,
-            "TYPES": TYPES, "REQ_PCT": REQ_PCT, "fmt_pct": fmt_pct}
+            "TYPES": TYPES, "REQ_PCT": REQ_PCT, "google_enabled": GOOGLE_ENABLED, "fmt_pct": fmt_pct}
 
 
 @app.template_filter("nice_date")
@@ -362,6 +372,13 @@ def start_session(uid, username):
     session.update(uid=uid, username=username, csrf=secrets.token_urlsafe(24))
 
 
+def safe_next(nxt):
+    """Only ever redirect to a path on this site."""
+    if nxt and nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt:
+        return nxt
+    return url_for("dashboard")
+
+
 @app.errorhandler(400)
 def bad_request(e):
     if wants_json():
@@ -380,8 +397,7 @@ def login():
         row = db.one("SELECT id, username, password_hash FROM users WHERE username = ?", (u,))
         if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
             start_session(row["id"], row["username"])
-            nxt = request.args.get("next", "")
-            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("dashboard"))
+            return redirect(safe_next(request.args.get("next")))
         error = "Wrong username or password."
     return render_template("auth.html", mode="login", error=error)
 
@@ -408,6 +424,127 @@ def register():
                 start_session(r.lastrowid, u)
                 return redirect(url_for("setup"))
     return render_template("auth.html", mode="register", error=error)
+
+
+# ---- Google sign-in (OpenID Connect authorization-code flow)
+#   1. /auth/google           -> send the browser to Google with a one-time state + nonce
+#   2. Google                 -> sends it back to /auth/google/callback with a code
+#   3. /auth/google/callback  -> swap the code for an ID token, then sign in or link
+def google_redirect_uri():
+    """Must exactly match a redirect URI registered in Google Cloud."""
+    scheme = "https" if os.environ.get("VERCEL") else request.scheme
+    return url_for("google_callback", _external=True, _scheme=scheme)
+
+
+def start_google(link_uid=None):
+    if not GOOGLE_ENABLED:
+        abort(404)
+    flow = {"state": secrets.token_urlsafe(24), "nonce": secrets.token_urlsafe(24),
+            "link": link_uid, "next": request.args.get("next", "")[:200]}
+    session["google"] = flow
+    return redirect("https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
+        "client_id": GOOGLE_CLIENT_ID, "redirect_uri": google_redirect_uri(),
+        "response_type": "code", "scope": "openid email",
+        "state": flow["state"], "nonce": flow["nonce"], "prompt": "select_account"}))
+
+
+@app.get("/auth/google")
+def google_login():
+    return start_google()
+
+
+@app.post("/auth/google/connect")
+@login_required
+def google_connect():
+    """Link Google to the account that is already signed in (from Settings)."""
+    return start_google(link_uid=g.uid)
+
+
+def fetch_google_claims(code, nonce):
+    """Swap the one-time code for an ID token and return its claims, or None if invalid.
+
+    The token comes straight from Google over HTTPS, so per the OpenID Connect spec
+    TLS vouches for it and its signature needn't be checked separately."""
+    try:
+        r = requests.post("https://oauth2.googleapis.com/token", timeout=8, data={
+            "code": code, "client_id": GOOGLE_CLIENT_ID, "client_secret": GOOGLE_CLIENT_SECRET,
+            "redirect_uri": google_redirect_uri(), "grant_type": "authorization_code"})
+        if not r.ok:
+            app.logger.warning("Google token exchange failed: HTTP %s", r.status_code)
+            return None
+        payload = r.json()["id_token"].split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        valid = (claims["aud"] == GOOGLE_CLIENT_ID
+                 and claims["iss"] in ("https://accounts.google.com", "accounts.google.com")
+                 and claims["exp"] > time.time() - 60
+                 and claims["nonce"] == nonce and claims["sub"])
+        return claims if valid else None
+    except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
+        app.logger.warning("Google sign-in failed: %s", type(e).__name__)
+        return None
+
+
+GOOGLE_USER_SQL = ("SELECT u.id, u.username FROM google_accounts ga JOIN users u ON u.id = ga.user_id "
+                   "WHERE ga.google_sub = ?")
+LINK_SQL = "INSERT INTO google_accounts (google_sub, user_id, email) VALUES (?, ?, ?)"
+
+
+def create_google_user(sub, email):
+    """New account for a first-time Google user, with a username based on their email."""
+    base = re.sub(r"[^a-z0-9_.-]", "", email.split("@")[0].lower())[:24]
+    if len(base) < 3:
+        base = "student"
+    for name in [base] + [f"{base}-{secrets.token_hex(3)}" for _ in range(4)]:
+        try:
+            uid = db.execute("INSERT INTO users (username, password_hash) VALUES (?, '')", (name,)).lastrowid
+        except db.IntegrityError:
+            continue  # username taken: never attach to that account, just try another name
+        try:
+            db.execute(LINK_SQL, (sub, uid, email))
+        except db.IntegrityError:  # a simultaneous sign-in already created this account
+            db.execute("DELETE FROM users WHERE id = ?", (uid,))
+            return db.one(GOOGLE_USER_SQL, (sub,))
+        return {"id": uid, "username": name}
+    raise RuntimeError("Could not create a username")
+
+
+@app.get("/auth/google/callback")
+def google_callback():
+    if not GOOGLE_ENABLED:
+        abort(404)
+    flow = session.pop("google", None) or {}  # single use
+    link_uid = flow.get("link")
+    back = url_for("settings" if g.uid else "login")
+    # The state proves this reply belongs to a sign-in started in this same browser.
+    if not flow or not secrets.compare_digest(request.args.get("state", "").encode(), flow["state"].encode()):
+        flash("That Google sign-in expired. Please try again.", "error")
+        return redirect(back)
+    if request.args.get("error") or not request.args.get("code"):
+        flash("Google sign-in was cancelled.", "error")
+        return redirect(back)
+    claims = fetch_google_claims(request.args["code"], flow["nonce"])
+    if not claims:
+        flash("Couldn't sign in with Google. Please try again.", "error")
+        return redirect(back)
+
+    sub, email = claims["sub"], claims.get("email", "")
+    user = db.one(GOOGLE_USER_SQL, (sub,))
+    if link_uid:
+        if link_uid != g.uid:
+            flash("You signed out before finishing. Please try again.", "error")
+        elif user and user["id"] != g.uid:
+            flash("That Google account is already used by another account here.", "error")
+        elif not user:
+            try:
+                db.execute(LINK_SQL, (sub, g.uid, email))
+                flash("Google connected. You can now sign in with it.", "ok")
+            except db.IntegrityError:
+                flash("A Google account is already connected.", "error")
+        return redirect(back)
+
+    user = user or create_google_user(sub, email)
+    start_session(user["id"], user["username"])
+    return redirect(safe_next(flow.get("next")))
 
 
 @app.post("/logout")
@@ -713,11 +850,17 @@ def holidays_delete():
 @app.get("/settings")
 @login_required
 def settings():
-    sem, (past,) = load(("SELECT * FROM semester WHERE user_id = ? AND is_active = 0 ORDER BY id DESC", (g.uid,)))
+    sem, (past, account) = load(
+        ("SELECT * FROM semester WHERE user_id = ? AND is_active = 0 ORDER BY id DESC", (g.uid,)),
+        ("SELECT u.password_hash <> '' AS has_password, ga.google_sub IS NOT NULL AS has_google, ga.email "
+         "FROM users u LEFT JOIN google_accounts ga ON ga.user_id = u.id WHERE u.id = ?", (g.uid,)))
+    if not account:  # signed-in cookie for a user that no longer exists
+        session.clear()
+        return redirect(url_for("login"))
     for p in past:
         p["lt_pct"] = fmt_pct(p["lt_present"] / p["lt_held"] * 100 if p["lt_held"] else None)
         p["pr_pct"] = fmt_pct(p["pr_present"] / p["pr_held"] * 100 if p["pr_held"] else None)
-    return render_template("settings.html", sem=sem, past=past, ended=bool(sem) and today() > sem["end"])
+    return render_template("settings.html", sem=sem, past=past, account=account[0], ended=bool(sem) and today() > sem["end"])
 
 
 @app.post("/settings/semester")

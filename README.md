@@ -1,8 +1,8 @@
 # Attendance tracker
 
 Flask + SQLite attendance tracker for the 50% rule, tracked separately for
-**Lectures + Tutorials** and **Practicals**. Each student signs up with a username
-and password and only sees their own semester, timetable, holidays and marks.
+**Lectures + Tutorials** and **Practicals**. Each student signs in with Google or
+a username and password, and only sees their own semester, timetable, holidays and marks.
 
 ## Files
 
@@ -52,11 +52,29 @@ the repo** (Framework preset: *Other*, no build command). Before deploying, add
 | `SECRET_KEY` | output of `python3 -c "import secrets; print(secrets.token_hex(32))"` |
 | `TURSO_DATABASE_URL` | from step 1 |
 | `TURSO_AUTH_TOKEN` | from step 1 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` *(optional)* | turns on Google sign-in, see step 3 |
 | `APP_TZ` *(optional)* | defaults to `Asia/Kolkata`; decides what "today" is |
 
 Or from the CLI: `npm i -g vercel && vercel && vercel env add SECRET_KEY ...  && vercel --prod`.
 
 You get a free `https://<project>.vercel.app` URL.
+
+### 3. Turn on Google sign-in (optional)
+
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project and open
+   **Google Auth Platform**. Set an app name and support email, with audience **External**.
+2. Under **Clients**, create an OAuth client of type **Web application** and add these
+   **Authorized redirect URIs** (they must match exactly, with no trailing slash):
+   * `https://<project>.vercel.app/auth/google/callback`
+   * `http://127.0.0.1:5000/auth/google/callback` (for local testing)
+3. Put the client ID and secret in Vercel as `GOOGLE_CLIENT_ID` and
+   `GOOGLE_CLIENT_SECRET`, then **redeploy**; new variables don't reach old deployments.
+4. Under **Audience**, choose **Publish app**. The app only asks for `openid email`,
+   which doesn't need Google's verification.
+
+`redirect_uri_mismatch` means the address in your browser isn't in the list from step 2.
+Vercel preview URLs aren't registered, so test Google sign-in on the main address, and
+add the new callback URL if you ever change domain.
 
 **Keep the regions together.** `vercel.json` pins the function to `bom1` (Mumbai) and
 the Turso example above uses Mumbai too. If your students are elsewhere, change both

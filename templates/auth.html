@@ -5,6 +5,12 @@
   <h1>{{ 'Sign in' if mode == 'login' else 'Create account' }}</h1>
   <p class="muted">Track lecture, tutorial and practical attendance against the {{ REQ_PCT }}% rule.</p>
   {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  {% if google_enabled %}
+  <a class="btn google block" href="{{ url_for('google_login', next=request.args.get('next')) }}">
+    {% include "_google_icon.html" %} Continue with Google
+  </a>
+  <div class="or">or</div>
+  {% endif %}
   <form method="post" class="card form">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <label>Username

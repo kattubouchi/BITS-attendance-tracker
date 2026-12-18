@@ -9,6 +9,15 @@ CREATE TABLE IF NOT EXISTS users (
     created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Google accounts linked to users. google_sub is Google's permanent account id
+-- (emails can change). A user created through Google has an empty password_hash,
+-- which never matches any password.
+CREATE TABLE IF NOT EXISTS google_accounts (
+    google_sub TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL UNIQUE REFERENCES users(id),
+    email      TEXT    NOT NULL DEFAULT ''
+);
+
 -- One active semester per user. Archived semesters keep a final snapshot.
 CREATE TABLE IF NOT EXISTS semester (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
