@@ -1,0 +1,87 @@
+# Attendance tracker
+
+Flask + SQLite attendance tracker for the 50% rule, tracked separately for
+**Lectures + Tutorials** and **Practicals**. Each student signs up with a username
+and password and only sees their own semester, timetable, holidays and marks.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `app.py` | All routes + the attendance math (`bucket_stats`, heavily commented) |
+| `db.py` | Runs the same SQL against a local SQLite file or Turso (hosted SQLite) |
+| `schema.sql` | Tables, created automatically on first request |
+| `templates/` | Jinja2 pages |
+| `public/static/` | `style.css`, `app.js` (served by Vercel's CDN) |
+| `api/index.py`, `vercel.json` | Vercel entry point and routing |
+
+## Run locally
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+flask --app app run --debug
+```
+
+Open http://127.0.0.1:5000. Data goes into `attendance.db` next to `app.py`.
+
+## Deploy (free): Vercel + Turso
+
+Vercel's serverless functions have no persistent disk, so a SQLite *file* would be
+wiped constantly. [Turso](https://turso.tech) is hosted SQLite with a free tier
+(far more than 500 students need); the app talks to it over HTTPS with the same SQL.
+
+### 1. Create the database (Turso)
+
+```bash
+brew install tursodatabase/tap/turso      # or: curl -sSfL https://get.tur.so/install.sh | bash
+turso auth signup
+turso db create attendance --location aws-ap-south-1   # Mumbai; pick the region nearest your students
+turso db show attendance --url            # → TURSO_DATABASE_URL
+turso db tokens create attendance         # → TURSO_AUTH_TOKEN
+```
+
+### 2. Deploy (Vercel)
+
+Push this folder to a GitHub repo, then on vercel.com: **Add New → Project → import
+the repo** (Framework preset: *Other*, no build command). Before deploying, add
+**Environment Variables**:
+
+| Name | Value |
+|---|---|
+| `SECRET_KEY` | output of `python3 -c "import secrets; print(secrets.token_hex(32))"` |
+| `TURSO_DATABASE_URL` | from step 1 |
+| `TURSO_AUTH_TOKEN` | from step 1 |
+| `APP_TZ` *(optional)* | defaults to `Asia/Kolkata`; decides what "today" is |
+
+Or from the CLI: `npm i -g vercel && vercel && vercel env add SECRET_KEY ...  && vercel --prod`.
+
+You get a free `https://<project>.vercel.app` URL.
+
+**Keep the regions together.** `vercel.json` pins the function to `bom1` (Mumbai) and
+the Turso example above uses Mumbai too. If your students are elsewhere, change both
+to the same nearby region — every page does one database round trip, so
+function↔database distance is most of the response time.
+
+## Performance notes
+
+* Every page fetches everything it needs in **one** batched DB round trip.
+* Attendance rows are created only when a class is marked (unmarked = no row),
+  so the database stays small.
+* CSS/JS are served from Vercel's CDN with long cache headers.
+* The first request after a quiet period takes ~1 s (serverless cold start);
+  after that, pages are typically 50–150 ms.
+
+## How the numbers work
+
+Only marked classes count (present or absent); unmarked ones are ignored.
+For each bucket, with `p` = present and `h` = held:
+
+* **Below 50%:** you need `h − 2p` classes in a row to get back to 50%.
+* **At/above 50%:** you can miss `2p − h` classes in a row and stay ≥50% the whole
+  time, capped at the classes actually left this semester.
+* **Semester-end view:** the extra line on each card shows how many of the
+  remaining classes you must attend (or can miss) to *finish* at ≥50%.
+
+"Remaining" = scheduled slots from today to the semester end, skipping holidays,
+minus ones already marked. Every slot counts separately, even back-to-back repeats.

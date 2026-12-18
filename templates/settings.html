@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+
+{% if sem %}
+<h2>Semester</h2>
+<form method="post" action="{{ url_for('settings_semester') }}" class="card form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="row2">
+    <label>Start date <input type="date" name="start_date" required value="{{ sem.start_date }}"></label>
+    <label>End date <input type="date" name="end_date" required value="{{ sem.end_date }}"></label>
+  </div>
+  <button class="btn">Save dates</button>
+</form>
+{% else %}
+<a class="btn primary block" href="{{ url_for('setup') }}">Set up a semester</a>
+{% endif %}
+
+<h2>Account</h2>
+<div class="card form">
+  <div class="list-row flush"><span>Signed in as</span><strong>{{ session.username }}</strong></div>
+  <form method="post" action="{{ url_for('settings_password') }}" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="row2">
+      <label>Current password <input type="password" name="current_password" required autocomplete="current-password"></label>
+      <label>New password <input type="password" name="new_password" required minlength="6" autocomplete="new-password"></label>
+    </div>
+    <button class="btn">Change password</button>
+  </form>
+  <form method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn block">Sign out</button>
+  </form>
+</div>
+
+{% if past %}
+<h2>Past semesters</h2>
+<div class="card list">
+  {% for p in past %}
+  <div class="list-row">
+    <div>
+      <div>{{ p.start_date|nice_date }} – {{ p.end_date|nice_date }}</div>
+      <div class="muted small">Lec+Tut {{ p.lt_pct }} ({{ p.lt_present or 0 }}/{{ p.lt_held or 0 }}) · Practical {{ p.pr_pct }} ({{ p.pr_present or 0 }}/{{ p.pr_held or 0 }})</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if sem %}
+<h2>Reset</h2>
+<div class="card form">
+  <p class="muted">Archives this semester's final numbers, then clears your timetable, holidays and attendance so you can set up the next one.
+  {% if not ended %}<strong>Your semester hasn't ended yet.</strong>{% endif %}</p>
+  <form method="post" action="{{ url_for('reset') }}"
+        data-confirm="{{ 'Your semester has not ended yet. ' if not ended }}Archive this semester and clear timetable, holidays and attendance? This can't be undone.">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn {{ 'primary' if ended else 'danger' }} block">Reset for new semester</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

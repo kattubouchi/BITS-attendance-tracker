@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="csrf" content="{{ csrf_token() }}">
+  <title>{% block title %}Attendance{% endblock %} · Attendance</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=asset_v) }}">
+  <script defer src="{{ url_for('static', filename='app.js', v=asset_v) }}"></script>
+</head>
+<body class="{{ 'has-nav' if session.uid }}">
+  {% if session.uid %}
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('dashboard') }}">Attendance</a>
+    <nav class="tabs" aria-label="Main">
+      {% for ep, label in NAV %}
+      <a href="{{ url_for(ep) }}" class="{{ 'active' if request.endpoint == ep }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </header>
+  {% endif %}
+  <main class="wrap">
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in msgs %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

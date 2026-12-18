@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Timetable{% endblock %}
+{% block content %}
+{% if onboarding %}
+<div class="steps"><span class="done">1 Semester</span><span class="on">2 Timetable</span><span>3 Holidays</span></div>
+{% endif %}
+<div class="page-head">
+  <h1>Timetable</h1>
+  {% if onboarding %}<a class="btn primary" href="{{ url_for('holidays') }}">Next: Holidays</a>{% endif %}
+</div>
+
+<form method="post" action="{{ url_for('timetable_save') }}" class="card form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <h2 class="form-title">{{ 'Edit class' if edit else 'Add a class' }}</h2>
+  {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
+  <label>Subject
+    <input name="subject" list="subjects" required maxlength="60" value="{{ edit.subject if edit else '' }}" placeholder="e.g. Physics">
+  </label>
+  <datalist id="subjects">{% for s in subjects %}<option value="{{ s }}">{% endfor %}</datalist>
+  <div class="field">
+    <span class="field-label">Type</span>
+    <div class="chips">
+      {% for key, label in TYPES.items() %}
+      <label class="chip"><input type="radio" name="class_type" value="{{ key }}" required
+        {{ 'checked' if (edit and edit.class_type == key) or (not edit and loop.first) }}><span>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="row2">
+    <label>Starts <input type="time" name="start_time" required value="{{ edit.start_time if edit else '' }}"></label>
+    <label>Ends <input type="time" name="end_time" required value="{{ edit.end_time if edit else '' }}"></label>
+  </div>
+  <div class="field">
+    <span class="field-label">{{ 'Day' if edit else 'Days (pick one or more)' }}</span>
+    <div class="chips">
+      {% for name in WEEKDAYS %}
+      <label class="chip"><input type="{{ 'radio' if edit else 'checkbox' }}" name="weekday" value="{{ loop.index0 }}"
+        {{ 'checked' if edit and edit.weekday == loop.index0 }}><span>{{ name[:3] }}</span></label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="form-actions">
+    <button class="btn primary">{{ 'Save changes' if edit else 'Add class' }}</button>
+    {% if edit %}<a class="btn" href="{{ url_for('timetable') }}">Cancel</a>{% endif %}
+  </div>
+</form>
+
+{% if count == 0 %}
+<p class="muted center">No classes yet. Add each slot — two back-to-back lectures of the same subject are two separate slots.</p>
+{% endif %}
+
+{% for wd in range(7) if by_wd[wd] %}
+<h2>{{ WEEKDAYS[wd] }}</h2>
+<div class="card list">
+  {% for s in by_wd[wd] %}
+  <div class="list-row">
+    <div>
+      <div>{{ s.subject }}</div>
+      <div class="muted small">{{ s.start_time }}–{{ s.end_time }} · {{ TYPES[s.class_type] }}</div>
+    </div>
+    <div class="row-actions">
+      <a class="btn small" href="{{ url_for('timetable', edit=s.id) }}">Edit</a>
+      <form method="post" action="{{ url_for('timetable_delete', slot_id=s.id) }}"
+            data-confirm="Delete {{ s.subject }} on {{ WEEKDAYS[wd] }}s? Any attendance marked for it is deleted too.">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="btn small danger">Delete</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endblock %}

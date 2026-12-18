@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Sign in' if mode == 'login' else 'Create account' }}{% endblock %}
+{% block content %}
+<div class="auth">
+  <h1>{{ 'Sign in' if mode == 'login' else 'Create account' }}</h1>
+  <p class="muted">Track lecture, tutorial and practical attendance against the {{ REQ_PCT }}% rule.</p>
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  <form method="post" class="card form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Username
+      <input name="username" autocomplete="username" autocapitalize="none" required minlength="3" maxlength="32"
+             value="{{ request.form.username or '' }}">
+    </label>
+    <label>Password
+      <input name="password" type="password" required minlength="6"
+             autocomplete="{{ 'current-password' if mode == 'login' else 'new-password' }}">
+    </label>
+    {% if mode == 'register' %}
+    <label>Confirm password
+      <input name="password2" type="password" required minlength="6" autocomplete="new-password">
+    </label>
+    {% endif %}
+    <button class="btn primary block">{{ 'Sign in' if mode == 'login' else 'Create account' }}</button>
+  </form>
+  <p class="center muted">
+    {% if mode == 'login' %}New here? <a href="{{ url_for('register') }}">Create an account</a>
+    {% else %}Already have an account? <a href="{{ url_for('login') }}">Sign in</a>{% endif %}
+  </p>
+</div>
+{% endblock %}

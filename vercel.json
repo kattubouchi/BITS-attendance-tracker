@@ -1,0 +1,10 @@
+{
+  "regions": ["bom1"],
+  "functions": {
+    "api/index.py": { "maxDuration": 10 }
+  },
+  "headers": [
+    { "source": "/static/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800, immutable" }] }
+  ],
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+}

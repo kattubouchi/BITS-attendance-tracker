@@ -1,0 +1,7 @@
+attendance.db*
+__pycache__/
+.venv/
+venv/
+.env
+.vercel
+.claude/

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Attendance{% endblock %}
+{% block content %}
+<div class="daynav">
+  {% if prev_day %}
+  <a class="arrow" id="prev" href="{{ url_for('attendance', date=prev_day.isoformat()) }}" aria-label="Previous class day">‹</a>
+  {% else %}<span class="arrow disabled">‹</span>{% endif %}
+  <div class="daylabel">
+    <div class="dow">{{ day.strftime('%A') }}{% if is_today %} <span class="pill">Today</span>{% endif %}</div>
+    <label class="dmy">
+      {{ day.day }} {{ day.strftime('%B %Y') }}
+      <input type="date" id="jump" value="{{ day.isoformat() }}" min="{{ sem.start_date }}" max="{{ sem.end_date }}" aria-label="Jump to date">
+    </label>
+  </div>
+  {% if next_day %}
+  <a class="arrow" id="next" href="{{ url_for('attendance', date=next_day.isoformat()) }}" aria-label="Next class day">›</a>
+  {% else %}<span class="arrow disabled">›</span>{% endif %}
+</div>
+{% if not is_today %}<p class="center"><a href="{{ url_for('attendance') }}">Jump to today</a></p>{% endif %}
+
+{% if holiday %}
+<div class="card empty"><h2>Holiday</h2><p class="muted">{{ holiday_reason or 'No classes — nothing to mark.' }}</p></div>
+{% elif not slots %}
+<div class="card empty"><h2>No classes</h2><p class="muted">Nothing on your timetable for {{ day.strftime('%A') }}s.</p></div>
+{% else %}
+{% if is_future %}<p class="muted small center">This is a future date — marks here count as already held.</p>{% endif %}
+<ul class="card slots">
+  {% for s in slots %}
+  <li class="slot">
+    <div class="slot-info">
+      <div class="subj">{{ s.subject }}</div>
+      <div class="muted small">{{ s.start_time }}–{{ s.end_time }} · {{ TYPES[s.class_type] }}</div>
+    </div>
+    <form method="post" action="{{ url_for('mark') }}" class="seg" data-status="{{ '' if s.status is none else s.status }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="date" value="{{ day.isoformat() }}">
+      <input type="hidden" name="timetable_id" value="{{ s.id }}">
+      <button name="status" value="{{ '' if s.status == 1 else '1' }}" class="p {{ 'on' if s.status == 1 }}">Present</button>
+      <button name="status" value="{{ '' if s.status == 0 else '0' }}" class="a {{ 'on' if s.status == 0 }}">Absent</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+<p class="muted small center">Tap a selected option again to clear it.</p>
+<form method="post" action="{{ url_for('mark_day') }}" class="day-actions">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="date" value="{{ day.isoformat() }}">
+  <button class="btn" name="status" value="1">All present</button>
+  <button class="btn" name="status" value="0">All absent</button>
+  <button class="btn" name="status" value="">Clear day</button>
+</form>
+{% endif %}
+{% endblock %}

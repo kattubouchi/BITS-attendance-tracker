@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Holidays{% endblock %}
+{% block content %}
+{% if onboarding %}
+<div class="steps"><span class="done">1 Semester</span><span class="done">2 Timetable</span><span class="on">3 Holidays</span></div>
+{% endif %}
+<div class="page-head">
+  <h1>Holidays</h1>
+  {% if onboarding %}<a class="btn primary" href="{{ url_for('setup_done') }}">Finish setup</a>{% endif %}
+</div>
+<p class="muted">Holidays are skipped entirely — no classes, nothing to mark.</p>
+
+<form method="post" action="{{ url_for('holidays_add') }}" class="card form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="row2">
+    <label>From <input type="date" name="start_date" required min="{{ sem.start_date }}" max="{{ sem.end_date }}"></label>
+    <label>To <span class="muted small">(optional)</span>
+      <input type="date" name="end_date" min="{{ sem.start_date }}" max="{{ sem.end_date }}"></label>
+  </div>
+  <label>Reason <span class="muted small">(optional)</span>
+    <input name="reason" maxlength="80" placeholder="e.g. Diwali break"></label>
+  <button class="btn primary">Add holiday</button>
+</form>
+
+{% if groups %}
+<div class="card list">
+  {% for h in groups %}
+  <div class="list-row">
+    <div>
+      <div>{{ h.start|nice_date }}{% if h.days > 1 %} – {{ h.end|nice_date }}{% endif %}</div>
+      <div class="muted small">{{ h.reason or 'Holiday' }}{% if h.days > 1 %} · {{ h.days }} days{% endif %}</div>
+    </div>
+    <form method="post" action="{{ url_for('holidays_delete') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="start_date" value="{{ h.start.isoformat() }}">
+      <input type="hidden" name="end_date" value="{{ h.end.isoformat() }}">
+      <button class="btn small danger">Remove</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted center">No holidays added.</p>
+{% endif %}
+{% endblock %}
