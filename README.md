@@ -72,7 +72,9 @@ Google is the only way to sign in, so nobody can use the app until this is done.
    * `http://127.0.0.1:5000/auth/google/callback` (for local testing)
 3. Put the client ID and secret in Vercel as `GOOGLE_CLIENT_ID` and
    `GOOGLE_CLIENT_SECRET`, then **redeploy**; new variables don't reach old deployments.
-4. Under **Audience**, choose **Publish app**. The app only asks for `openid email`,
+4. Under **Branding**, set the home page to `https://<project>.vercel.app` and the privacy
+   policy to `https://<project>.vercel.app/privacy`. Google requires both before publishing.
+5. Under **Audience**, switch to External, **In production**. The app only asks for `openid email`,
    which doesn't need Google's verification.
 
 `redirect_uri_mismatch` means the address in your browser isn't in the list from step 2.

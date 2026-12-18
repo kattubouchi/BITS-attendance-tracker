@@ -392,6 +392,12 @@ def login():
     return render_template("login.html")
 
 
+@app.get("/privacy")
+def privacy():
+    """Public page: Google requires a privacy policy URL before the app can be published."""
+    return render_template("privacy.html")
+
+
 # ---- Google sign-in (OpenID Connect authorization-code flow)
 #   1. /auth/google           -> send the browser to Google with a one-time state + nonce
 #   2. Google                 -> sends it back to /auth/google/callback with a code
