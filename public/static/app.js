@@ -6,15 +6,14 @@ document.addEventListener("submit", (e) => {
   if (f.dataset.confirm && !confirm(f.dataset.confirm)) e.preventDefault();
 });
 
-// Present/Absent segmented control: save in the background, no page reload.
+// Present/Absent/Cancelled segmented control: save in the background, no page reload.
 function applyStatus(form, status) {
   form.dataset.status = status;
-  const p = form.querySelector(".p"), a = form.querySelector(".a");
-  p.classList.toggle("on", status === "1");
-  a.classList.toggle("on", status === "0");
-  // Tapping the selected option again clears it.
-  p.value = status === "1" ? "" : "1";
-  a.value = status === "0" ? "" : "0";
+  for (const b of form.querySelectorAll("button")) {
+    const on = b.dataset.mark === status;
+    b.classList.toggle("on", on);
+    b.value = on ? "" : b.dataset.mark; // tapping the selected option again clears it
+  }
 }
 
 document.addEventListener("submit", (e) => {

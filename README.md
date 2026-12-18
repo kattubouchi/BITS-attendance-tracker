@@ -97,7 +97,8 @@ function↔database distance is most of the response time.
 
 ## How the numbers work
 
-Only marked classes count (present or absent); unmarked ones are ignored.
+Only classes marked present or absent count; unmarked ones are ignored. A class marked
+**cancelled** is left out of everything: present, held and remaining.
 For each bucket, with `p` = present and `h` = held:
 
 * **Below 50%:** you need `h − 2p` classes in a row to get back to 50%.

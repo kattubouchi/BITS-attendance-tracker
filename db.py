@@ -137,6 +137,20 @@ def execute(sql, args=()):
     return batch([(sql, args)])[0]
 
 
+def _upgrade():
+    """Add columns that databases created by an earlier version don't have yet."""
+    try:
+        query("SELECT cancelled FROM attendance LIMIT 0")
+        return
+    except Exception:  # column missing (a real outage will raise again just below)
+        pass
+    try:
+        execute("ALTER TABLE attendance ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0")
+    except Exception as e:
+        if "duplicate column" not in str(e).lower():  # another instance just added it
+            raise
+
+
 def init_schema(path):
     """Run schema.sql (all statements are IF NOT EXISTS, so this is idempotent)."""
     with open(path, encoding="utf-8") as f:
@@ -144,6 +158,7 @@ def init_schema(path):
         code = "\n".join(line.split("--", 1)[0] for line in f.read().splitlines())
     stmts = [(s.strip(), ()) for s in code.split(";") if s.strip()]
     batch(stmts)
+    _upgrade()
     if not TURSO_URL:
         con = sqlite3.connect(SQLITE_PATH)
         con.execute("PRAGMA journal_mode=WAL")

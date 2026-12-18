@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS holidays (
 );
 
 -- One row per slot-instance per date. status: 1 = present, 0 = absent, NULL = not marked.
+-- cancelled = 1 means the class didn't happen: status stays NULL and it counts nowhere.
 -- Rows are created the first time a slot is marked; a slot with no row is simply "not marked".
 CREATE TABLE IF NOT EXISTS attendance (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS attendance (
     date         TEXT    NOT NULL,
     timetable_id INTEGER NOT NULL REFERENCES timetable(id),
     status       INTEGER CHECK (status IN (0, 1)),
+    cancelled    INTEGER NOT NULL DEFAULT 0,
     UNIQUE (user_id, date, timetable_id)
 );
 CREATE INDEX IF NOT EXISTS idx_attendance_slot ON attendance(user_id, timetable_id);

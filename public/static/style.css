@@ -183,10 +183,13 @@ input::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.6; }
   min-width: 84px; min-height: 40px; border: 0; border-radius: 8px; background: none;
   color: var(--text-2); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
 }
-.seg button.p.on { background: var(--blue); color: #fff; }
-.seg button.a.on { background: var(--fill); color: var(--red); }
+.seg button.on { background: var(--fill); color: var(--text); }
+.seg button[data-mark="1"].on { background: var(--blue); color: #fff; }
+.seg button[data-mark="0"].on { color: var(--red); }
+.slot:has([data-mark="c"].on) .subj { color: var(--text-2); text-decoration: line-through; }
 .seg.busy { opacity: 0.85; }
 .day-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-@media (max-width: 420px) {
-  .seg button { min-width: 72px; font-size: 14px; }
+@media (max-width: 560px) {  /* phones: options go under the class name, full width */
+  .slot { flex-direction: column; align-items: stretch; }
+  .seg button { flex: 1; min-width: 0; }
 }

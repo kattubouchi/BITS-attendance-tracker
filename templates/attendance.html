@@ -23,7 +23,7 @@
 {% elif not slots %}
 <div class="card empty"><h2>No classes</h2><p class="muted">Nothing on your timetable for {{ day.strftime('%A') }}s.</p></div>
 {% else %}
-{% if is_future %}<p class="muted small center">This is a future date — marks here count as already held.</p>{% endif %}
+{% if is_future %}<p class="muted small center">This is a future date — present and absent marks here count as already held.</p>{% endif %}
 <ul class="card slots">
   {% for s in slots %}
   <li class="slot">
@@ -31,22 +31,24 @@
       <div class="subj">{{ s.subject }}</div>
       <div class="muted small">{{ s.start_time }}–{{ s.end_time }} · {{ TYPES[s.class_type] }}</div>
     </div>
-    <form method="post" action="{{ url_for('mark') }}" class="seg" data-status="{{ '' if s.status is none else s.status }}">
+    <form method="post" action="{{ url_for('mark') }}" class="seg" data-status="{{ s.status }}">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <input type="hidden" name="date" value="{{ day.isoformat() }}">
       <input type="hidden" name="timetable_id" value="{{ s.id }}">
-      <button name="status" value="{{ '' if s.status == 1 else '1' }}" class="p {{ 'on' if s.status == 1 }}">Present</button>
-      <button name="status" value="{{ '' if s.status == 0 else '0' }}" class="a {{ 'on' if s.status == 0 }}">Absent</button>
+      {% for value, label in [('1', 'Present'), ('0', 'Absent'), ('c', 'Cancelled')] %}
+      <button name="status" data-mark="{{ value }}" value="{{ '' if s.status == value else value }}" class="{{ 'on' if s.status == value }}">{{ label }}</button>
+      {% endfor %}
     </form>
   </li>
   {% endfor %}
 </ul>
-<p class="muted small center">Tap a selected option again to clear it.</p>
+<p class="muted small center">Cancelled classes don't count at all. Tap a selected option again to clear it.</p>
 <form method="post" action="{{ url_for('mark_day') }}" class="day-actions">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <input type="hidden" name="date" value="{{ day.isoformat() }}">
   <button class="btn" name="status" value="1">All present</button>
   <button class="btn" name="status" value="0">All absent</button>
+  <button class="btn" name="status" value="c">All cancelled</button>
   <button class="btn" name="status" value="">Clear day</button>
 </form>
 {% endif %}

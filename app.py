@@ -90,6 +90,7 @@ def bucket_stats(present, held, remaining, req=REQUIRED):
     present   – slot-instances marked 1 (present)
     held      – slot-instances marked 1 or 0. Unmarked (NULL) classes are ignored,
                 so "held so far" means "classes you have recorded".
+                Cancelled classes are left out of all three numbers.
     remaining – scheduled slot-instances from today to semester end (holidays
                 skipped) that are not yet marked. This is the most classes that
                 can still happen, so it caps every answer below.
@@ -260,7 +261,8 @@ STATS_SQL = """
 SELECT t.subject, t.class_type,
        SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS present,
        COUNT(a.status) AS held,
-       SUM(CASE WHEN a.status IS NOT NULL AND a.date >= ? THEN 1 ELSE 0 END) AS held_from_today
+       SUM(CASE WHEN (a.status IS NOT NULL OR a.cancelled = 1) AND a.date >= ?
+                THEN 1 ELSE 0 END) AS settled_from_today
 FROM attendance a
 JOIN timetable t ON t.id = a.timetable_id AND t.user_id = a.user_id
 JOIN semester s  ON s.user_id = a.user_id AND s.is_active = 1
@@ -274,7 +276,7 @@ GROUP BY t.subject, t.class_type
 MARKED_PER_DATE_SQL = """
 SELECT a.date, COUNT(*) AS n
 FROM attendance a JOIN timetable t ON t.id = a.timetable_id AND t.user_id = a.user_id
-WHERE a.user_id = ? AND a.status IS NOT NULL AND a.date < ?
+WHERE a.user_id = ? AND (a.status IS NOT NULL OR a.cancelled = 1) AND a.date < ?
   AND (CAST(strftime('%w', a.date) AS INTEGER) + 6) % 7 = t.weekday
 GROUP BY a.date
 """
@@ -292,19 +294,21 @@ def load(*stmts):
 
 def compute_buckets(sem, timetable, holidays, stat_rows, t):
     """Aggregate per-subject rows into the two buckets and run the math."""
-    present, held, held_future = ({"lt": 0, "pr": 0} for _ in range(3))
+    # settled_future: classes from today on that are already marked or cancelled,
+    # so they no longer count as "remaining".
+    present, held, settled_future = ({"lt": 0, "pr": 0} for _ in range(3))
     for r in stat_rows:
         b = BUCKET_OF[r["class_type"]]
         present[b] += r["present"] or 0
         held[b] += r["held"] or 0
-        held_future[b] += r["held_from_today"] or 0
+        settled_future[b] += r["settled_from_today"] or 0
     if t <= sem["end"]:
         sched = count_scheduled(slots_by_weekday(timetable), holidays, max(t, sem["start"]), sem["end"])
     else:
         sched = {"lt": 0, "pr": 0}
     cards = []
     for key, name in BUCKETS:
-        s = bucket_stats(present[key], held[key], max(0, sched[key] - held_future[key]))
+        s = bucket_stats(present[key], held[key], max(0, sched[key] - settled_future[key]))
         s["headline"], s["detail"] = describe(s)
         s.update(key=key, name=name, pct_str=fmt_pct(s["pct"]))
         cards.append(s)
@@ -592,7 +596,7 @@ def attendance():
     d = parse_date(request.args.get("date")) or today()
     sem, (tt, hol, marks) = load(
         (TT_SQL, (g.uid,)), (HOL_SQL, (g.uid,)),
-        ("SELECT timetable_id, status FROM attendance WHERE user_id = ? AND date = ?", (g.uid, d.isoformat())))
+        ("SELECT timetable_id, status, cancelled FROM attendance WHERE user_id = ? AND date = ?", (g.uid, d.isoformat())))
     if not sem:
         return redirect(url_for("setup"))
     if d < sem["start"] or d > sem["end"]:  # keep navigation inside the semester
@@ -601,9 +605,11 @@ def attendance():
 
     holidays = {h["date"]: h["reason"] for h in hol}
     by_wd = slots_by_weekday(tt)
-    status = {m["timetable_id"]: m["status"] for m in marks}
+    # One value per slot for the buttons: "1", "0", "c" (cancelled) or "" (not marked)
+    status = {m["timetable_id"]: "c" if m["cancelled"] else {1: "1", 0: "0"}.get(m["status"], "")
+              for m in marks}
     iso = d.isoformat()
-    slots = [] if iso in holidays else [{**s, "status": status.get(s["id"])} for s in by_wd[d.weekday()]]
+    slots = [] if iso in holidays else [{**s, "status": status.get(s["id"], "")} for s in by_wd[d.weekday()]]
     t = today()
     return render_template(
         "attendance.html", sem=sem, day=d, slots=slots, is_today=d == t, is_future=d > t,
@@ -612,44 +618,46 @@ def attendance():
         next_day=neighbor_class_day(d, +1, by_wd, holidays, sem["start"], sem["end"]))
 
 
-def parse_status(raw):
-    return {"1": 1, "0": 0, "": None}.get(raw, "bad")
+# Button value -> (status, cancelled) as stored. Cancelled classes keep status NULL,
+# so they never reach the present or held counts.
+MARKS = {"1": (1, 0), "0": (0, 0), "c": (None, 1), "": (None, 0)}
 
 
-UPSERT_SQL = ("INSERT INTO attendance (user_id, date, timetable_id, status) VALUES {values} "
-              "ON CONFLICT (user_id, date, timetable_id) DO UPDATE SET status = excluded.status")
+UPSERT_SQL = ("INSERT INTO attendance (user_id, date, timetable_id, status, cancelled) VALUES {values} "
+              "ON CONFLICT (user_id, date, timetable_id) DO UPDATE SET status = excluded.status, "
+              "cancelled = excluded.cancelled")
 
 
 @app.post("/attendance/mark")
 @login_required
 def mark():
-    """Set one slot on one date to present (1), absent (0) or unmarked (NULL)."""
+    """Set one slot on one date to present, absent, cancelled or not marked."""
     d = parse_date(request.form.get("date"))
-    status = parse_status(request.form.get("status", ""))
+    raw = request.form.get("status", "")
     try:
         tid = int(request.form.get("timetable_id", ""))
     except ValueError:
         abort(400, "Unknown class.")
-    if not d or status == "bad":
+    if not d or raw not in MARKS:
         abort(400, "Invalid date or status.")
     sem, (slot, hol) = load(
         ("SELECT weekday FROM timetable WHERE id = ? AND user_id = ?", (tid, g.uid)),
         ("SELECT 1 AS x FROM holidays WHERE user_id = ? AND date = ?", (g.uid, d.isoformat())))
     if not sem or not slot or hol or not (sem["start"] <= d <= sem["end"]) or slot[0]["weekday"] != d.weekday():
         abort(400, "That class isn't scheduled on this date.")
-    db.execute(UPSERT_SQL.format(values="(?, ?, ?, ?)"), (g.uid, d.isoformat(), tid, status))
+    db.execute(UPSERT_SQL.format(values="(?, ?, ?, ?, ?)"), (g.uid, d.isoformat(), tid, *MARKS[raw]))
     if wants_json():
-        return jsonify(ok=True, status=status)
+        return jsonify(ok=True, status=raw)
     return redirect(url_for("attendance", date=d.isoformat()))
 
 
 @app.post("/attendance/mark-day")
 @login_required
 def mark_day():
-    """Mark every class on a date at once (all present / all absent / clear)."""
+    """Mark every class on a date at once (present / absent / cancelled / clear)."""
     d = parse_date(request.form.get("date"))
-    status = parse_status(request.form.get("status", ""))
-    if not d or status == "bad":
+    raw = request.form.get("status", "")
+    if not d or raw not in MARKS:
         abort(400, "Invalid date or status.")
     sem, (slots, hol) = load(
         ("SELECT id FROM timetable WHERE user_id = ? AND weekday = ?", (g.uid, d.weekday())),
@@ -657,8 +665,8 @@ def mark_day():
     if sem and slots and not hol and sem["start"] <= d <= sem["end"]:
         args = []
         for s in slots:
-            args += [g.uid, d.isoformat(), s["id"], status]
-        db.execute(UPSERT_SQL.format(values=", ".join(["(?, ?, ?, ?)"] * len(slots))), args)
+            args += [g.uid, d.isoformat(), s["id"], *MARKS[raw]]
+        db.execute(UPSERT_SQL.format(values=", ".join(["(?, ?, ?, ?, ?)"] * len(slots))), args)
     return redirect(url_for("attendance", date=d.isoformat()))
 
 
