@@ -48,17 +48,24 @@
 </a>
 {% endif %}
 
-{% if subjects %}
+{% if has_timetable %}
 <h2>By subject</h2>
-<div class="card list">
-  {% for s in subjects %}
-  <div class="list-row">
-    <div>
-      <div>{{ s.subject }}</div>
-      <div class="muted small">{{ TYPES[s.class_type] }} · {{ s.present }}/{{ s.held }}</div>
+<div class="cards subjects">
+  {% for g in subject_groups %}
+  <section class="card">
+    <h3>{{ g.name }}</h3>
+    {% for s in g.rows %}
+    <div class="list-row">
+      <div>
+        <div>{{ s.subject }}</div>
+        <div class="muted small">{% if s.held %}{{ s.present }} of {{ s.held }} attended{% else %}Nothing marked yet{% endif %}</div>
+      </div>
+      <div class="num {{ 'bad' if s.held and s.pct < REQ_PCT }}">{{ fmt_pct(s.pct) }}</div>
     </div>
-    <div class="num {{ 'bad' if s.pct < REQ_PCT }}">{{ fmt_pct(s.pct) }}</div>
-  </div>
+    {% else %}
+    <p class="muted small">None on your timetable.</p>
+    {% endfor %}
+  </section>
   {% endfor %}
 </div>
 <p class="muted small">Per-subject numbers are for reference — the rule applies to the two totals above.</p>

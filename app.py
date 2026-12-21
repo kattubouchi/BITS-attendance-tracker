@@ -292,6 +292,31 @@ def load(*stmts):
     return sem, [r.rows for r in res[1:]]
 
 
+def subject_breakdown(timetable, stat_rows):
+    """Per-subject numbers for each bucket. A subject's lectures and tutorials are added
+    together, matching the Lectures + Tutorials total. Subjects with nothing marked yet
+    are included with pct = None."""
+    groups = {key: {} for key, _ in BUCKETS}
+
+    def entry(r):
+        return groups[BUCKET_OF[r["class_type"]]].setdefault(
+            r["subject"].lower(), {"subject": r["subject"], "present": 0, "held": 0})
+
+    for slot in timetable:
+        entry(slot)
+    for r in stat_rows:
+        e = entry(r)
+        e["present"] += r["present"] or 0
+        e["held"] += r["held"] or 0
+    out = []
+    for key, name in BUCKETS:
+        rows = [groups[key][k] for k in sorted(groups[key])]
+        for e in rows:
+            e["pct"] = e["present"] / e["held"] * 100 if e["held"] else None
+        out.append({"key": key, "name": name, "rows": rows})
+    return out
+
+
 def compute_buckets(sem, timetable, holidays, stat_rows, t):
     """Aggregate per-subject rows into the two buckets and run the math."""
     # settled_future: classes from today on that are already marked or cancelled,
@@ -576,15 +601,10 @@ def dashboard():
     in_range = sem["start"] <= t <= sem["end"]
     today_count = len(by_wd[t.weekday()]) if in_range and t.isoformat() not in holidays else 0
 
-    subjects = []
-    for r in sorted(stat_rows, key=lambda r: (r["subject"].lower(), r["class_type"])):
-        if r["held"]:
-            subjects.append({**r, "pct": r["present"] / r["held"] * 100})
-
     return render_template("dashboard.html", sem=sem, cards=cards, ended=t > sem["end"],
                            not_started=t < sem["start"], today_count=today_count,
                            unmarked=unmarked, first_unmarked=first_unmarked,
-                           subjects=subjects, has_timetable=bool(tt))
+                           subject_groups=subject_breakdown(tt, stat_rows), has_timetable=bool(tt))
 
 
 # =============================================================================

@@ -104,6 +104,11 @@ p { margin: 8px 0; }
 .row-actions { display: flex; gap: 8px; align-items: center; }
 .row-actions form { margin: 0; }
 
+.subjects { align-items: start; }
+.subjects .card { padding-bottom: 4px; }
+.subjects h3 { margin: 0 0 4px; font-size: 15px; font-weight: 500; color: var(--text-2); }
+.subjects .list-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+
 /* ---------- buttons ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
