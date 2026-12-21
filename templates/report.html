@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Detailed report{% endblock %}
+{% set LOOK = {'1': ('present', 'Present', '✓'), '0': ('absent', 'Absent', '✕'), 'c': ('cancelled', 'Cancelled', '–'), '': ('unmarked', 'Not marked', '')} %}
+{% block content %}
+<div class="page-head">
+  <h1>Detailed report</h1>
+  <a class="btn small" href="{{ url_for('attendance') }}">Back to marking</a>
+</div>
+<div class="legend">
+  {% for key in ['1', '0', 'c', ''] %}<span class="mark {{ LOOK[key][0] }}">{{ LOOK[key][2] }} {{ LOOK[key][1] }}</span>{% endfor %}
+  <span class="mark holiday">Holiday</span>
+</div>
+{% if months|length > 1 %}
+<nav class="chips" aria-label="Months">{% for m in months %}<a class="pick" href="#{{ m.id }}">{{ m.short }}</a>{% endfor %}</nav>
+{% endif %}
+
+{% for m in months %}
+<section class="month" id="{{ m.id }}">
+  <h2>{{ m.name }}</h2>
+  <table class="cal">
+    <thead><tr>{% for w in WEEKDAYS %}<th scope="col">{{ w[:3] }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for week in m.weeks %}
+      <tr>
+        {% for d in week %}
+        {% if not d %}<td class="blank"></td>
+        {% else %}
+        <td class="{{ 'holiday' if d.holiday else 'quiet' if not d.slots }}{{ ' today' if d.date == today }}">
+          <a class="date" href="{{ url_for('attendance', date=d.date.isoformat()) }}" aria-label="{{ d.date|nice_date }}"><span>{{ d.date.strftime('%a') }} </span>{{ d.date.day }}</a>
+          <div class="marks">
+            {% if d.holiday %}<div class="off">Holiday{% if d.reason %}<small>{{ d.reason }}</small>{% endif %}</div>{% endif %}
+            {% for s in d.slots %}
+            {% set look = LOOK[s.status] %}
+            <div class="mark {{ look[0] }}" title="{{ s.subject }} {{ TYPES[s.class_type]|lower }}, {{ s.start_time|clock }} – {{ s.end_time|clock }}: {{ look[1] }}">
+              <b>{{ look[2] }} {{ s.subject }}</b> <small>{{ {'lecture': 'Lec', 'tutorial': 'Tut', 'practical': 'Prac'}[s.class_type] }}</small><span class="sr">{{ look[1] }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </td>
+        {% endif %}
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+<p class="muted small">Tap a date to change its marks.</p>
+{% endblock %}

@@ -16,7 +16,10 @@
   <a class="arrow" id="next" href="{{ url_for('attendance', date=next_day.isoformat()) }}" aria-label="Next class day">›</a>
   {% else %}<span class="arrow disabled">›</span>{% endif %}
 </div>
-{% if not is_today %}<p class="center"><a href="{{ url_for('attendance') }}">Jump to today</a></p>{% endif %}
+<div class="day-links">
+  {% if not is_today %}<a class="btn small" href="{{ url_for('attendance') }}">Jump to today</a>{% endif %}
+  <a class="btn small" href="{{ url_for('attendance_report', _anchor=day.strftime('%Y-%m')) }}">Detailed report</a>
+</div>
 
 {% if holiday %}
 <div class="card empty"><h2>Holiday</h2><p class="muted">{{ holiday_reason or 'No classes — nothing to mark.' }}</p></div>

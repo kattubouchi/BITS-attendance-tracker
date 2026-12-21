@@ -9,6 +9,7 @@ Every timetable slot on every date is one class (back-to-back repeats are NOT me
 Run locally:  flask --app app run --debug
 """
 import base64
+import calendar
 import hashlib
 import json
 import math
@@ -628,6 +629,11 @@ def dashboard():
 # =============================================================================
 # Attendance (day view)
 # =============================================================================
+def mark_value(row):
+    """A stored mark as one value: "1" present, "0" absent, "c" cancelled, "" not marked."""
+    return "c" if row["cancelled"] else {1: "1", 0: "0"}.get(row["status"], "")
+
+
 @app.get("/attendance")
 @login_required
 def attendance():
@@ -643,9 +649,7 @@ def attendance():
 
     holidays = {h["date"]: h["reason"] for h in hol}
     by_wd = slots_by_weekday(tt)
-    # One value per slot for the buttons: "1", "0", "c" (cancelled) or "" (not marked)
-    status = {m["timetable_id"]: "c" if m["cancelled"] else {1: "1", 0: "0"}.get(m["status"], "")
-              for m in marks}
+    status = {m["timetable_id"]: mark_value(m) for m in marks}
     iso = d.isoformat()
     slots = [] if iso in holidays else [{**s, "status": status.get(s["id"], "")} for s in by_wd[d.weekday()]]
     t = today()
@@ -654,6 +658,43 @@ def attendance():
         holiday=iso in holidays, holiday_reason=holidays.get(iso, ""),
         prev_day=neighbor_class_day(d, -1, by_wd, holidays, sem["start"], sem["end"]),
         next_day=neighbor_class_day(d, +1, by_wd, holidays, sem["start"], sem["end"]))
+
+
+def build_report(sem, timetable, holidays, marks):
+    """One calendar per semester month. holidays maps date -> reason; marks maps
+    (date, timetable_id) -> "1", "0" or "c". Follows the current timetable, like the totals."""
+    by_wd = slots_by_weekday(timetable)
+    months, first = [], sem["start"].replace(day=1)
+    while first <= sem["end"]:
+        weeks = []
+        for week in calendar.Calendar().monthdatescalendar(first.year, first.month):
+            row = []
+            for d in week:
+                iso = d.isoformat()
+                if d.month != first.month or not sem["start"] <= d <= sem["end"]:
+                    row.append(None)  # blank: another month, or outside the semester
+                    continue
+                off = iso in holidays
+                row.append({"date": d, "holiday": off, "reason": holidays.get(iso, ""), "slots": [] if off else
+                            [{**s, "status": marks.get((iso, s["id"]), "")} for s in by_wd[d.weekday()]]})
+            if any(row):
+                weeks.append(row)
+        months.append({"id": f"{first:%Y-%m}", "name": f"{first:%B %Y}", "short": f"{first:%b}", "weeks": weeks})
+        first = (first + timedelta(days=32)).replace(day=1)
+    return months
+
+
+@app.get("/attendance/report")
+@login_required
+def attendance_report():
+    sem, (tt, hol, rows) = load(
+        (TT_SQL, (g.uid,)), (HOL_SQL, (g.uid,)),
+        ("SELECT date, timetable_id, status, cancelled FROM attendance WHERE user_id = ?", (g.uid,)))
+    if not sem:
+        return redirect(url_for("setup"))
+    marks = {(r["date"], r["timetable_id"]): mark_value(r) for r in rows}
+    return render_template("report.html", sem=sem, today=today(),
+                           months=build_report(sem, tt, {h["date"]: h["reason"] for h in hol}, marks))
 
 
 # Button value -> (status, cancelled) as stored. Cancelled classes keep status NULL,

@@ -18,7 +18,7 @@
     <a class="brand" href="{{ url_for('dashboard') }}">Attendance</a>
     <nav class="tabs" aria-label="Main">
       {% for ep, label in NAV %}
-      <a href="{{ url_for(ep) }}" class="{{ 'active' if request.endpoint == ep }}">{{ label }}</a>
+      <a href="{{ url_for(ep) }}" class="{{ 'active' if (request.endpoint or '').startswith(ep) }}">{{ label }}</a>
       {% endfor %}
     </nav>
   </header>
