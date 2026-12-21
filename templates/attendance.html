@@ -16,10 +16,7 @@
   <a class="arrow" id="next" href="{{ url_for('attendance', date=next_day.isoformat()) }}" aria-label="Next class day">›</a>
   {% else %}<span class="arrow disabled">›</span>{% endif %}
 </div>
-<div class="day-links">
-  {% if not is_today %}<a class="btn small" href="{{ url_for('attendance') }}">Jump to today</a>{% endif %}
-  <a class="btn small" href="{{ url_for('attendance_report', _anchor=day.strftime('%Y-%m')) }}">Detailed report</a>
-</div>
+{% if not is_today %}<div class="day-links"><a class="btn small plain" href="{{ url_for('attendance') }}">Jump to today</a></div>{% endif %}
 
 {% if holiday %}
 <div class="card empty"><h2>Holiday</h2><p class="muted">{{ holiday_reason or 'No classes — nothing to mark.' }}</p></div>
@@ -46,13 +43,6 @@
   {% endfor %}
 </ul>
 <p class="muted small center">Cancelled classes don't count at all. Tap a selected option again to clear it.</p>
-<form method="post" action="{{ url_for('mark_day') }}" class="day-actions">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <input type="hidden" name="date" value="{{ day.isoformat() }}">
-  <button class="btn" name="status" value="1">All present</button>
-  <button class="btn" name="status" value="0">All absent</button>
-  <button class="btn" name="status" value="c">All cancelled</button>
-  <button class="btn" name="status" value="">Clear day</button>
-</form>
 {% endif %}
+<div class="day-links report-link"><a class="btn" href="{{ url_for('attendance_report', _anchor=day.strftime('%Y-%m')) }}">Detailed report</a></div>
 {% endblock %}

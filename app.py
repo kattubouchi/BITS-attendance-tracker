@@ -641,7 +641,7 @@ def attendance_report():
 MARKS = {"1": (1, 0), "0": (0, 0), "c": (None, 1), "": (None, 0)}
 
 
-UPSERT_SQL = ("INSERT INTO attendance (user_id, date, timetable_id, status, cancelled) VALUES {values} "
+UPSERT_SQL = ("INSERT INTO attendance (user_id, date, timetable_id, status, cancelled) VALUES (?, ?, ?, ?, ?) "
               "ON CONFLICT (user_id, date, timetable_id) DO UPDATE SET status = excluded.status, "
               "cancelled = excluded.cancelled")
 
@@ -663,28 +663,9 @@ def mark():
         ("SELECT 1 AS x FROM holidays WHERE user_id = ? AND date = ?", (g.uid, d.isoformat())))
     if not sem or not slot or hol or not (sem["start"] <= d <= sem["end"]) or slot[0]["weekday"] != d.weekday():
         abort(400, "That class isn't scheduled on this date.")
-    db.execute(UPSERT_SQL.format(values="(?, ?, ?, ?, ?)"), (g.uid, d.isoformat(), tid, *MARKS[raw]))
+    db.execute(UPSERT_SQL, (g.uid, d.isoformat(), tid, *MARKS[raw]))
     if wants_json():
         return jsonify(ok=True, status=raw)
-    return redirect(url_for("attendance", date=d.isoformat()))
-
-
-@app.post("/attendance/mark-day")
-@login_required
-def mark_day():
-    """Mark every class on a date at once (present / absent / cancelled / clear)."""
-    d = parse_date(request.form.get("date"))
-    raw = request.form.get("status", "")
-    if not d or raw not in MARKS:
-        abort(400, "Invalid date or status.")
-    sem, (slots, hol) = load(
-        ("SELECT id FROM timetable WHERE user_id = ? AND weekday = ?", (g.uid, d.weekday())),
-        ("SELECT 1 AS x FROM holidays WHERE user_id = ? AND date = ?", (g.uid, d.isoformat())))
-    if sem and slots and not hol and sem["start"] <= d <= sem["end"]:
-        args = []
-        for s in slots:
-            args += [g.uid, d.isoformat(), s["id"], *MARKS[raw]]
-        db.execute(UPSERT_SQL.format(values=", ".join(["(?, ?, ?, ?, ?)"] * len(slots))), args)
     return redirect(url_for("attendance", date=d.isoformat()))
 
 
