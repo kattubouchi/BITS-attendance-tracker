@@ -71,22 +71,6 @@ p { margin: 8px 0; }
 .cards .card { margin: 0; }
 @media (max-width: 560px) { .cards { grid-template-columns: 1fr; } }
 
-.stat { padding: 20px; display: flex; flex-direction: column; }
-.stat-label { color: var(--text-2); font-size: 15px; font-weight: 500; }
-.stat-big {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
-  font-size: 64px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; margin: 6px 0 4px;
-  font-variant-numeric: tabular-nums;
-}
-.stat.low .stat-big { color: var(--red); }
-.stat-sub { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; }
-.meter { position: relative; height: 6px; background: var(--fill); border-radius: 3px; margin: 16px 0; }
-.meter span { position: absolute; inset: 0 auto 0 0; background: var(--blue); border-radius: 3px; }
-.stat.low .meter span { background: var(--red); }
-.meter i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); margin-left: -1px; border-radius: 1px; }
-.verdict { font-size: 19px; font-weight: 600; line-height: 1.3; }
-.note { color: var(--text-2); font-size: 14px; margin-top: 6px; }
-
 .notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--text); }
 .notice .link { color: var(--blue); white-space: nowrap; }
 .banner {
@@ -106,7 +90,9 @@ p { margin: 8px 0; }
 
 .subjects { align-items: start; }
 .subjects .card { padding-bottom: 4px; }
-.subjects h3 { margin: 0 0 4px; font-size: 15px; font-weight: 500; color: var(--text-2); }
+.subjects .card:only-child { grid-column: 1 / -1; }
+.subjects h2 { margin: 0 0 4px; font-size: 15px; font-weight: 500; color: var(--text-2); }
+.subjects .num { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
 .subjects .list-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- buttons ---------- */

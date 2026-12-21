@@ -1,7 +1,7 @@
 # Attendance tracker
 
-Flask + SQLite attendance tracker for the 50% rule, tracked separately for
-**Lectures + Tutorials** and **Practicals**. Students sign in with Google, and
+Flask + SQLite attendance tracker for the 50% rule, tracked per subject, with
+**Lectures + Tutorials** and **Practicals** kept separate. Students sign in with Google, and
 each one only sees their own semester, timetable, holidays and marks.
 
 ## Files
@@ -99,13 +99,12 @@ function↔database distance is most of the response time.
 
 Only classes marked present or absent count; unmarked ones are ignored. A class marked
 **cancelled** is left out of everything: present, held and remaining.
-For each bucket, with `p` = present and `h` = held:
+Each subject is worked out on its own, with its lectures and tutorials added together
+and its practicals separate. With `p` = present and `h` = held:
 
 * **Below 50%:** you need `h − 2p` classes in a row to get back to 50%.
 * **At/above 50%:** you can miss `2p − h` classes in a row and stay ≥50% the whole
   time, capped at the classes actually left this semester.
-* **Semester-end view:** the extra line on each card shows how many of the
-  remaining classes you must attend (or can miss) to *finish* at ≥50%.
 
 "Remaining" = scheduled slots from today to the semester end, skipping holidays,
 minus ones already marked. Every slot counts separately, even back-to-back repeats.

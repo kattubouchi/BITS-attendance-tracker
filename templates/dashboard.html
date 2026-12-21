@@ -25,22 +25,6 @@
 </a>
 {% endif %}
 
-<div class="cards">
-  {% for c in cards %}
-  <section class="card stat {{ 'low' if not c.ok }}">
-    <div class="stat-label">{{ c.name }}</div>
-    <div class="stat-big">{{ c.pct_str }}</div>
-    <div class="stat-sub">{{ c.present }} present · {{ c.absent }} absent · {{ c.held }} held</div>
-    <div class="meter" aria-hidden="true">
-      <span style="width: {{ [c.pct or 0, 100]|min }}%"></span>
-      <i style="left: {{ REQ_PCT }}%"></i>
-    </div>
-    <div class="verdict">{{ c.headline }}</div>
-    <div class="note">{{ c.detail }}</div>
-  </section>
-  {% endfor %}
-</div>
-
 {% if unmarked and first_unmarked %}
 <a class="card notice" href="{{ url_for('attendance', date=first_unmarked.isoformat()) }}">
   <span><strong>{{ unmarked }}</strong> past class{{ 'es' if unmarked != 1 }} not marked — they don't count yet.</span>
@@ -48,26 +32,23 @@
 </a>
 {% endif %}
 
-{% if has_timetable %}
-<h2>By subject</h2>
+{% if subject_groups %}
 <div class="cards subjects">
   {% for g in subject_groups %}
   <section class="card">
-    <h3>{{ g.name }}</h3>
+    <h2>{{ g.name }}</h2>
     {% for s in g.rows %}
     <div class="list-row">
       <div>
-        <div>{{ s.subject }}</div>
-        <div class="muted small">{% if s.held %}{{ s.present }} of {{ s.held }} attended{% else %}Nothing marked yet{% endif %}</div>
+        <div class="subj">{{ s.subject }}</div>
+        <div class="small">{{ s.advice }}</div>
+        {% if s.held %}<div class="muted small">{{ s.present }} of {{ s.held }} attended</div>{% endif %}
       </div>
-      <div class="num {{ 'bad' if s.held and s.pct < REQ_PCT }}">{{ fmt_pct(s.pct) }}</div>
+      <div class="num {{ 'bad' if not s.ok }}">{{ fmt_pct(s.pct) }}</div>
     </div>
-    {% else %}
-    <p class="muted small">None on your timetable.</p>
     {% endfor %}
   </section>
   {% endfor %}
 </div>
-<p class="muted small">Per-subject numbers are for reference — the rule applies to the two totals above.</p>
 {% endif %}
 {% endblock %}

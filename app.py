@@ -1,9 +1,9 @@
 """
 College attendance tracker — Flask + SQLite (Turso in production).
 
-Two independent buckets must each stay >= 50%:
-  * "lt": Lectures + Tutorials combined
-  * "pr": Practicals
+Each subject must stay >= 50%, counted separately in two buckets:
+  * "lt": its lectures + tutorials combined
+  * "pr": its practicals
 Every timetable slot on every date is one class (back-to-back repeats are NOT merged).
 
 Run locally:  flask --app app run --debug
@@ -97,7 +97,7 @@ ASSET_V = _asset_version()
 # =============================================================================
 def bucket_stats(present, held, remaining, req=REQUIRED):
     """
-    Work out where one bucket stands.
+    Work out where one subject stands in one bucket (lectures + tutorials, or practicals).
 
     present   – slot-instances marked 1 (present)
     held      – slot-instances marked 1 or 0. Unmarked (NULL) classes are ignored,
@@ -118,8 +118,7 @@ def bucket_stats(present, held, remaining, req=REQUIRED):
            x*(1 - T) >= T*h - p
            x >= (T*h - p) / (1 - T)          -> x = ceil(...)
        For T = 1/2 this is simply x = h - 2p.
-       If x > R it can't be done this semester; the best you can reach by
-       attending everything is (p + R) / (h + R).
+       If x > R it can't be done this semester.
 
     3) At/above T — classes you can skip right now ("skip_now"):
        the largest y of consecutive future absences with p / (h + y) >= T
@@ -127,17 +126,9 @@ def bucket_stats(present, held, remaining, req=REQUIRED):
            y <= p/T - h                      -> y = floor(...)
        For T = 1/2 this is y = 2p - h. Capped at R (you can't miss classes
        that don't exist). Skipping these keeps you >= T at every moment.
-
-    4) Semester-end view ("attend_min" / "can_miss_by_end"):
-       if you attend a of the R remaining classes, the final % is
-       (p + a) / (h + R). It reaches T when a >= T*(h + R) - p, so
-           attend_min      = max(0, ceil(T*(h + R) - p))
-           can_miss_by_end = R - attend_min   (if attend_min <= R)
-       This is a looser budget than (3): it only cares about the final number,
-       and assumes you attend the rest. Shown as secondary info.
     """
     p, h, R, T = present, held, remaining, req
-    s = {"present": p, "held": h, "absent": h - p, "remaining": R}
+    s = {"present": p, "held": h, "remaining": R}
     s["pct"] = (p / h * 100) if h else None
     s["ok"] = h == 0 or Fraction(p, h) >= T
 
@@ -147,21 +138,10 @@ def bucket_stats(present, held, remaining, req=REQUIRED):
     else:
         s["need"] = math.ceil((T * h - p) / (1 - T))
     s["need_feasible"] = s["need"] <= R
-    s["max_pct"] = ((p + R) / (h + R) * 100) if (h + R) else None
 
     # (3) consecutive classes you can miss and still be >= T throughout
     s["skip_now"] = min(R, max(0, math.floor(p / T - h))) if s["ok"] else 0
-
-    # (4) semester-end budget, assuming you attend whatever you don't skip
-    attend_min = max(0, math.ceil(T * (h + R) - p))
-    s["attend_min"] = attend_min
-    s["end_feasible"] = attend_min <= R
-    s["can_miss_by_end"] = R - attend_min if s["end_feasible"] else 0
     return s
-
-
-def plural(n, word="class", plural_word=None):
-    return f"{n} {word if n == 1 else (plural_word or word + 'es')}"
 
 
 def more(n):
@@ -169,34 +149,20 @@ def more(n):
 
 
 def describe(s):
-    """Turn bucket_stats() numbers into the headline + detail lines on a card."""
-    R = s["remaining"]
+    """Turn bucket_stats() numbers into the one-line advice shown for a subject."""
     if s["held"] == 0:
-        if R == 0:
-            return "No classes yet", "Add classes to your timetable to start tracking."
-        return ("Nothing marked yet",
-                f"Attend at least {s['attend_min']} of the {plural(R)} remaining to finish ≥{REQ_PCT}%.")
+        return "Nothing marked yet"
+    if s["remaining"] == 0:
+        return "Requirement met" if s["ok"] else f"Ended below {REQ_PCT}%"
     if s["ok"]:
-        if R == 0:
-            return "Requirement met", "No classes left this semester."
         if s["skip_now"] == 0:
-            head = f"Right at {REQ_PCT}% — don't miss the next class"
-        else:
-            head = f"You can miss {more(s['skip_now'])}"
-        if s["can_miss_by_end"] > s["skip_now"]:
-            detail = (f"If you attend the rest, you can miss up to {s['can_miss_by_end']} of the "
-                      f"{plural(R)} remaining by semester end.")
-        else:
-            detail = f"{plural(R)} remaining this semester."
-        return head, detail
-    # below the line
-    if R == 0:
-        return f"Ended below {REQ_PCT}%", "No classes left this semester."
+            return f"Right at {REQ_PCT}% — don't miss the next class"
+        return f"You can miss {more(s['skip_now'])}"
     if not s["need_feasible"]:
-        return (f"Can't reach {REQ_PCT}% this semester",
-                f"Even attending all {plural(R)} left gets you to {fmt_pct(s['max_pct'])}.")
-    return (f"You need to attend {more(s['need'])} to hit {REQ_PCT}%",
-            f"Attend them back-to-back. {plural(R)} remaining this semester.")
+        return f"Can't reach {REQ_PCT}% this semester"
+    if s["need"] == 1:
+        return f"Attend the next class to hit {REQ_PCT}%"
+    return f"Attend the next {s['need']} classes to hit {REQ_PCT}%"
 
 
 def fmt_pct(pct):
@@ -236,21 +202,13 @@ def slots_by_weekday(timetable):
     return by
 
 
-def count_scheduled(by_wd, holidays, a, b):
-    """Scheduled slot-instances per bucket on days a..b inclusive, skipping holidays.
-    Each slot on each day is one class — two back-to-back Physics lectures count as 2."""
-    per_wd = [{"lt": 0, "pr": 0} for _ in range(7)]
-    for wd in range(7):
-        for s in by_wd[wd]:
-            per_wd[wd][BUCKET_OF[s["class_type"]]] += 1
-    total = {"lt": 0, "pr": 0}
-    for d in iter_days(a, b):
-        if d.isoformat() in holidays:
-            continue
-        c = per_wd[d.weekday()]
-        total["lt"] += c["lt"]
-        total["pr"] += c["pr"]
-    return total
+def class_days_left(sem, holidays, t):
+    """How many Mondays, Tuesdays, … are left from today to semester end, skipping holidays."""
+    left = [0] * 7
+    for d in iter_days(max(t, sem["start"]), sem["end"]):
+        if d.isoformat() not in holidays:
+            left[d.weekday()] += 1
+    return left
 
 
 def neighbor_class_day(d, step, by_wd, holidays, start, end):
@@ -304,52 +262,34 @@ def load(*stmts):
     return sem, [r.rows for r in res[1:]]
 
 
-def subject_breakdown(timetable, stat_rows):
-    """Per-subject numbers for each bucket. A subject's lectures and tutorials are added
-    together, matching the Lectures + Tutorials total. Subjects with nothing marked yet
-    are included with pct = None."""
+def subject_breakdown(sem, timetable, holidays, stat_rows, t):
+    """Every subject's numbers, grouped by bucket. A subject's lectures and tutorials are
+    added together; its practicals are separate. Empty buckets are left out."""
+    days_left = class_days_left(sem, holidays, t)
     groups = {key: {} for key, _ in BUCKETS}
 
     def entry(r):
         return groups[BUCKET_OF[r["class_type"]]].setdefault(
-            r["subject"].lower(), {"subject": r["subject"], "present": 0, "held": 0})
+            r["subject"].lower(), {"subject": r["subject"], "present": 0, "held": 0, "remaining": 0})
 
+    # Each slot is one class per week: two back-to-back lectures count as 2.
     for slot in timetable:
-        entry(slot)
+        entry(slot)["remaining"] += days_left[slot["weekday"]]
     for r in stat_rows:
         e = entry(r)
         e["present"] += r["present"] or 0
         e["held"] += r["held"] or 0
+        # classes from today on that are already marked or cancelled aren't "remaining"
+        e["remaining"] -= r["settled_from_today"] or 0
     out = []
     for key, name in BUCKETS:
-        rows = [groups[key][k] for k in sorted(groups[key])]
-        for e in rows:
-            e["pct"] = e["present"] / e["held"] * 100 if e["held"] else None
-        out.append({"key": key, "name": name, "rows": rows})
+        rows = []
+        for _, e in sorted(groups[key].items()):
+            stats = bucket_stats(e["present"], e["held"], max(0, e["remaining"]))
+            rows.append({"subject": e["subject"], **stats, "advice": describe(stats)})
+        if rows:
+            out.append({"key": key, "name": name, "rows": rows})
     return out
-
-
-def compute_buckets(sem, timetable, holidays, stat_rows, t):
-    """Aggregate per-subject rows into the two buckets and run the math."""
-    # settled_future: classes from today on that are already marked or cancelled,
-    # so they no longer count as "remaining".
-    present, held, settled_future = ({"lt": 0, "pr": 0} for _ in range(3))
-    for r in stat_rows:
-        b = BUCKET_OF[r["class_type"]]
-        present[b] += r["present"] or 0
-        held[b] += r["held"] or 0
-        settled_future[b] += r["settled_from_today"] or 0
-    if t <= sem["end"]:
-        sched = count_scheduled(slots_by_weekday(timetable), holidays, max(t, sem["start"]), sem["end"])
-    else:
-        sched = {"lt": 0, "pr": 0}
-    cards = []
-    for key, name in BUCKETS:
-        s = bucket_stats(present[key], held[key], max(0, sched[key] - settled_future[key]))
-        s["headline"], s["detail"] = describe(s)
-        s.update(key=key, name=name, pct_str=fmt_pct(s["pct"]))
-        cards.append(s)
-    return cards
 
 
 # =============================================================================
@@ -603,7 +543,6 @@ def dashboard():
         return redirect(url_for("setup"))
     holidays = {h["date"] for h in hol}
     by_wd = slots_by_weekday(tt)
-    cards = compute_buckets(sem, tt, holidays, stat_rows, t)
 
     # Past classes the student forgot to mark (so the numbers above may be stale).
     marked_on = {r["date"]: r["n"] for r in marked}
@@ -620,10 +559,10 @@ def dashboard():
     in_range = sem["start"] <= t <= sem["end"]
     today_count = len(by_wd[t.weekday()]) if in_range and t.isoformat() not in holidays else 0
 
-    return render_template("dashboard.html", sem=sem, cards=cards, ended=t > sem["end"],
+    return render_template("dashboard.html", sem=sem, ended=t > sem["end"],
                            not_started=t < sem["start"], today_count=today_count,
                            unmarked=unmarked, first_unmarked=first_unmarked,
-                           subject_groups=subject_breakdown(tt, stat_rows), has_timetable=bool(tt))
+                           subject_groups=subject_breakdown(sem, tt, holidays, stat_rows, t), has_timetable=bool(tt))
 
 
 # =============================================================================
@@ -939,19 +878,19 @@ def settings_semester():
 @login_required
 def reset():
     """Archive the semester (keeping final numbers) and wipe timetable, holidays, attendance."""
-    t = today()
-    sem, (tt, hol, stat_rows) = load((TT_SQL, (g.uid,)), (HOL_SQL, (g.uid,)),
-                                     (STATS_SQL, (t.isoformat(), g.uid)))
+    sem, (stat_rows,) = load((STATS_SQL, (today().isoformat(), g.uid)))
     if sem:
-        cards = {c["key"]: c for c in compute_buckets(sem, tt, {h["date"] for h in hol}, stat_rows, t)}
+        final = {"lt": [0, 0], "pr": [0, 0]}  # bucket -> [present, held]
+        for r in stat_rows:
+            final[BUCKET_OF[r["class_type"]]][0] += r["present"] or 0
+            final[BUCKET_OF[r["class_type"]]][1] += r["held"] or 0
         db.batch([
             ("DELETE FROM attendance WHERE user_id = ?", (g.uid,)),
             ("DELETE FROM holidays WHERE user_id = ?", (g.uid,)),
             ("DELETE FROM timetable WHERE user_id = ?", (g.uid,)),
             ("UPDATE semester SET is_active = 0, archived_at = datetime('now'), lt_present = ?, lt_held = ?, "
              "pr_present = ?, pr_held = ? WHERE id = ? AND user_id = ?",
-             (cards["lt"]["present"], cards["lt"]["held"], cards["pr"]["present"], cards["pr"]["held"],
-              sem["id"], g.uid)),
+             (*final["lt"], *final["pr"], sem["id"], g.uid)),
         ])
     session.pop("onboarding", None)
     return redirect(url_for("setup"))
