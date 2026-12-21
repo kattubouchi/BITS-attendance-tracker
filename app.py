@@ -67,13 +67,20 @@ TIME_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
 def _asset_version():
+    """Tag added to CSS/JS links so browsers fetch new files after an update.
+
+    On Vercel, public/ goes to the CDN and isn't visible to this function, so the
+    files can't be hashed there: use the deployed commit instead."""
+    deploy = os.environ.get("VERCEL_GIT_COMMIT_SHA") or os.environ.get("VERCEL_DEPLOYMENT_ID")
+    if deploy:
+        return hashlib.md5(deploy.encode()).hexdigest()[:8]
     h = hashlib.md5()
     for name in ("style.css", "app.js"):
         try:
             with open(os.path.join(STATIC_DIR, name), "rb") as f:
                 h.update(f.read())
         except OSError:
-            pass
+            h.update(secrets.token_bytes(8))  # unknown version: never reuse an old tag
     return h.hexdigest()[:8]
 
 
