@@ -157,6 +157,51 @@ input::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.6; }
 .flash.error { color: var(--red); }
 .flash.ok { color: var(--text-2); }
 
+/* ---------- timetable grid ---------- */
+.tt {
+  display: grid; grid-template-columns: 52px repeat(6, minmax(0, 1fr)); grid-auto-rows: minmax(52px, auto);
+  grid-template-rows: 32px; gap: 4px; margin: 16px 0; scroll-margin-top: 72px;
+}
+.tt-day { display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; }
+.tt-hour { font-size: 13px; color: var(--text); text-align: right; padding: 4px 6px 0 0; font-variant-numeric: tabular-nums; }
+.tt-hour span { display: block; color: var(--text-2); font-size: 12px; }
+.tt-cell {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 2px;
+  min-width: 0; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; overflow: hidden;
+  font: inherit; font-size: 14px; line-height: 1.2; text-align: left; color: #fff; cursor: pointer;
+}
+.tt-cell b { font-weight: 600; max-width: 100%; overflow-wrap: anywhere; hyphens: auto;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tt-cell.practical b { -webkit-line-clamp: 5; }
+.tt-cell small { font-size: 12px; }
+.tt-cell.free { align-items: center; justify-content: center; background: var(--card); color: var(--text-3); font-size: 18px; }
+.tt-cell.free:hover { background: var(--card-2); color: var(--blue); }
+.tt-cell.lecture { background: #0068d6; }              /* system blue, darkened so small white text is readable */
+.tt-cell.tutorial { background: #0b3766; }
+.tt-cell.practical { background: var(--card-2); border-color: var(--blue); }
+
+.sheet { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 0; border-radius: var(--radius); background: var(--card); color: var(--text); }
+.sheet::backdrop { background: rgba(0, 0, 0, 0.7); }
+.sheet [hidden] { display: none; }
+.sheet .form-actions { flex-wrap: wrap; }
+.sheet .danger { margin-left: auto; }
+.pick { padding: 6px 12px; border: 0; border-radius: 999px; background: var(--card-2); color: var(--blue); font: inherit; font-size: 14px; cursor: pointer; }
+.chip input:disabled + span { opacity: 0.35; cursor: not-allowed; }
+select {
+  width: 100%; min-height: 44px; padding: 10px 12px; border: 0; border-radius: var(--radius-sm);
+  background: var(--card-2); color: var(--text); font: inherit; font-size: 17px;
+}
+select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+@media (max-width: 640px) {  /* fit all six days on a phone without sideways scrolling */
+  .tt { grid-template-columns: 34px repeat(6, minmax(0, 1fr)); gap: 3px; margin-left: -8px; margin-right: -8px; }
+  .tt-hour { font-size: 11px; padding-right: 3px; }
+  .tt-hour span { font-size: 10px; }
+  .tt-day { font-size: 12px; }
+  .tt-cell { padding: 4px 3px; font-size: 10.5px; letter-spacing: -0.02em; border-radius: 6px; }
+  .tt-cell small { font-size: 10px; }
+}
+
 /* ---------- setup steps ---------- */
 .steps { display: flex; gap: 8px; margin: 4px 0 8px; font-size: 13px; flex-wrap: wrap; }
 .steps span { padding: 4px 10px; border-radius: 999px; background: var(--card); color: var(--text-3); }

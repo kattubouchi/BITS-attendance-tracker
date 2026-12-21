@@ -29,7 +29,7 @@
   <li class="slot">
     <div class="slot-info">
       <div class="subj">{{ s.subject }}</div>
-      <div class="muted small">{{ s.start_time }}–{{ s.end_time }} · {{ TYPES[s.class_type] }}</div>
+      <div class="muted small">{{ s.start_time|clock }} – {{ s.end_time|clock }} · {{ TYPES[s.class_type] }}</div>
     </div>
     <form method="post" action="{{ url_for('mark') }}" class="seg" data-status="{{ s.status }}">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">

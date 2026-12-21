@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Timetable{% endblock %}
+{% macro hour_label(h) %}{{ h if h <= 12 else h - 12 }}:00{% endmacro %}
 {% block content %}
 {% if onboarding %}
 <div class="steps"><span class="done">1 Semester</span><span class="on">2 Timetable</span><span>3 Holidays</span></div>
@@ -8,66 +9,84 @@
   <h1>Timetable</h1>
   {% if onboarding %}<a class="btn primary" href="{{ url_for('holidays') }}">Next: Holidays</a>{% endif %}
 </div>
+<p class="muted">Tap an empty slot to add a class, or tap a class to change it. Lectures and tutorials take 1 hour, practicals take 2.</p>
 
-<form method="post" action="{{ url_for('timetable_save') }}" class="card form">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <h2 class="form-title">{{ 'Edit class' if edit else 'Add a class' }}</h2>
-  {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
-  <label>Subject
-    <input name="subject" list="subjects" required maxlength="60" value="{{ edit.subject if edit else '' }}" placeholder="e.g. Physics">
-  </label>
-  <datalist id="subjects">{% for s in subjects %}<option value="{{ s }}">{% endfor %}</datalist>
-  <div class="field">
-    <span class="field-label">Type</span>
-    <div class="chips">
-      {% for key, label in TYPES.items() %}
-      <label class="chip"><input type="radio" name="class_type" value="{{ key }}" required
-        {{ 'checked' if (edit and edit.class_type == key) or (not edit and loop.first) }}><span>{{ label }}</span></label>
-      {% endfor %}
-    </div>
-  </div>
-  <div class="row2">
-    <label>Starts <input type="time" name="start_time" required value="{{ edit.start_time if edit else '' }}"></label>
-    <label>Ends <input type="time" name="end_time" required value="{{ edit.end_time if edit else '' }}"></label>
-  </div>
-  <div class="field">
-    <span class="field-label">{{ 'Day' if edit else 'Days (pick one or more)' }}</span>
-    <div class="chips">
-      {% for name in WEEKDAYS %}
-      <label class="chip"><input type="{{ 'radio' if edit else 'checkbox' }}" name="weekday" value="{{ loop.index0 }}"
-        {{ 'checked' if edit and edit.weekday == loop.index0 }}><span>{{ name[:3] }}</span></label>
-      {% endfor %}
-    </div>
-  </div>
-  <div class="form-actions">
-    <button class="btn primary">{{ 'Save changes' if edit else 'Add class' }}</button>
-    {% if edit %}<a class="btn" href="{{ url_for('timetable') }}">Cancel</a>{% endif %}
-  </div>
-</form>
+<div class="tt" id="grid">
+  <div class="tt-corner" style="grid-area: 1 / 1"></div>
+  {% for d in days %}<div class="tt-day" style="grid-area: 1 / {{ d + 2 }}">{{ WEEKDAYS[d][:3] }}</div>{% endfor %}
+  {% for h in hours %}
+  <div class="tt-hour" style="grid-area: {{ h - 6 }} / 1">{{ hour_label(h) }}<span>{{ hour_label(h)[:-2] }}50</span></div>
+  {% endfor %}
+  {% for c in cells %}
+  {% set s = c.slot %}
+  <button type="button" class="tt-cell {{ s.class_type if s else 'free' }}"
+          style="grid-area: {{ c.hour - 6 }} / {{ c.day + 2 }} / span {{ c.span }}"
+          data-day="{{ c.day }}" data-hour="{{ c.hour }}"
+          {% if s %}data-id="{{ s.id }}" data-subject="{{ s.subject }}" data-type="{{ s.class_type }}"
+          aria-label="Edit {{ s.subject }} {{ TYPES[s.class_type]|lower }}, {{ WEEKDAYS[c.day] }} {{ s.start_time|clock }}"
+          {% else %}data-fits-two="{{ 1 if c.fits_two else 0 }}"
+          aria-label="Add class, {{ WEEKDAYS[c.day] }} {{ hour_label(c.hour) }}"{% endif %}>
+    {% if s %}<b>{{ s.subject }}</b><small>{{ {'lecture': 'Lec', 'tutorial': 'Tut', 'practical': 'Prac'}[s.class_type] }}</small>{% else %}+{% endif %}
+  </button>
+  {% endfor %}
+</div>
 
-{% if count == 0 %}
-<p class="muted center">No classes yet. Add each slot — two back-to-back lectures of the same subject are two separate slots.</p>
-{% endif %}
-
-{% for wd in range(7) if by_wd[wd] %}
-<h2>{{ WEEKDAYS[wd] }}</h2>
+{% if others %}
+<h2>Not on the grid</h2>
+<p class="muted small">These were added with other times. They still count. Edit one to move it onto the grid.</p>
 <div class="card list">
-  {% for s in by_wd[wd] %}
+  {% for s in others %}
   <div class="list-row">
     <div>
       <div>{{ s.subject }}</div>
-      <div class="muted small">{{ s.start_time }}–{{ s.end_time }} · {{ TYPES[s.class_type] }}</div>
+      <div class="muted small">{{ WEEKDAYS[s.weekday] }}, {{ s.start_time|clock }} – {{ s.end_time|clock }} · {{ TYPES[s.class_type] }}</div>
     </div>
-    <div class="row-actions">
-      <a class="btn small" href="{{ url_for('timetable', edit=s.id) }}">Edit</a>
-      <form method="post" action="{{ url_for('timetable_delete', slot_id=s.id) }}"
-            data-confirm="Delete {{ s.subject }} on {{ WEEKDAYS[wd] }}s? Any attendance marked for it is deleted too.">
-        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-        <button class="btn small danger">Delete</button>
-      </form>
-    </div>
+    <button type="button" class="btn small" data-day="{{ s.weekday }}" data-hour="{{ s.start_time[:2]|int }}"
+            data-id="{{ s.id }}" data-subject="{{ s.subject }}" data-type="{{ s.class_type }}">Edit</button>
   </div>
   {% endfor %}
 </div>
-{% endfor %}
+{% endif %}
+
+<dialog id="slot-dialog" class="sheet" aria-labelledby="slot-title">
+  <form method="post" action="{{ url_for('timetable_save') }}" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="id" value="">
+    <div>
+      <h2 class="form-title" id="slot-title">Add a class</h2>
+      <div class="muted small" id="slot-when"></div>
+    </div>
+    <label>Subject
+      <input name="subject" required maxlength="60" placeholder="e.g. Physics" autocomplete="off">
+    </label>
+    {% if subjects %}
+    <div class="chips" aria-label="Your subjects">
+      {% for s in subjects %}<button type="button" class="pick" data-pick="{{ s }}">{{ s }}</button>{% endfor %}
+    </div>
+    {% endif %}
+    <div class="field">
+      <span class="field-label">Type</span>
+      <div class="chips">
+        {% for key, label in TYPES.items() %}
+        <label class="chip"><input type="radio" name="class_type" value="{{ key }}" required><span>{{ label }}</span></label>
+        {% endfor %}
+      </div>
+      <p class="muted small" id="slot-note" hidden>A practical needs the next hour free too.</p>
+    </div>
+    <div class="row2" id="slot-move">
+      <label>Day
+        <select name="weekday" required>{% for d in days %}<option value="{{ d }}">{{ WEEKDAYS[d] }}</option>{% endfor %}</select>
+      </label>
+      <label>Starts
+        <select name="hour" required>{% for h in hours %}<option value="{{ h }}">{{ hour_label(h) }} {{ 'AM' if h < 12 else 'PM' }}</option>{% endfor %}</select>
+      </label>
+    </div>
+    <div class="form-actions">
+      <button class="btn primary" id="slot-save">Add</button>
+      <button type="button" class="btn" id="slot-cancel">Cancel</button>
+      <button class="btn danger" id="slot-delete" formnovalidate
+              data-confirm="Delete this class from every week? Any attendance marked for it is deleted too.">Delete</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}

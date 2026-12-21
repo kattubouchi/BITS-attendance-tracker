@@ -63,7 +63,11 @@ BUCKET_OF = {"lecture": "lt", "tutorial": "lt", "practical": "pr"}
 BUCKETS = [("lt", "Lectures + Tutorials"), ("pr", "Practicals")]
 NAV = [("dashboard", "Dashboard"), ("attendance", "Attendance"), ("timetable", "Timetable"),
        ("holidays", "Holidays"), ("settings", "Settings")]
-TIME_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+# Timetable grid: Monday–Saturday, hourly slots 8:00–8:50 … 18:00–18:50.
+# A practical fills two slots in a row (e.g. 14:00–15:50) but is still ONE class.
+GRID_DAYS = range(6)
+GRID_HOURS = range(8, 19)
+SPAN = {"lecture": 1, "tutorial": 1, "practical": 2}
 
 
 def _asset_version():
@@ -387,6 +391,13 @@ def nice_date(d):
     return f"{d:%a}, {d.day} {d:%b %Y}" if d else ""
 
 
+@app.template_filter("clock")
+def clock(hhmm):
+    """'14:50' -> '2:50 PM'"""
+    h, m = int(hhmm[:2]), hhmm[3:5]
+    return f"{h % 12 or 12}:{m} {'AM' if h < 12 else 'PM'}"
+
+
 def login_required(f):
     @wraps(f)
     def wrapper(*a, **kw):
@@ -700,56 +711,83 @@ def mark_day():
 # =============================================================================
 # Timetable
 # =============================================================================
+def build_grid(timetable):
+    """Place classes on the weekly grid.
+
+    Returns (cells, others). cells holds every class plus every free hour, each with its
+    day, hour and span. others are classes from the older free-form timetable that don't
+    line up with the grid (e.g. Sunday, or a 9:30 start); they still count as normal."""
+    taken, cells, others = set(), [], []
+    for s in sorted(timetable, key=lambda s: (s["weekday"], s["start_time"], s["id"])):
+        hour, minute = int(s["start_time"][:2]), int(s["start_time"][3:])
+        end = int(s["end_time"][:2]) * 60 + int(s["end_time"][3:])
+        span = max(1, math.ceil((end - hour * 60) / 60))
+        hours = {(s["weekday"], h) for h in range(hour, hour + span)}
+        if (s["weekday"] in GRID_DAYS and minute == 0 and hour in GRID_HOURS
+                and hour + span - 1 in GRID_HOURS and not hours & taken):
+            taken |= hours
+            cells.append({"day": s["weekday"], "hour": hour, "span": span, "slot": s})
+        else:
+            others.append(s)
+    for hour in GRID_HOURS:
+        for day in GRID_DAYS:
+            if (day, hour) not in taken:
+                cells.append({"day": day, "hour": hour, "span": 1, "slot": None,
+                              "fits_two": hour + 1 in GRID_HOURS and (day, hour + 1) not in taken})
+    cells.sort(key=lambda c: (c["hour"], c["day"]))
+    return cells, others
+
+
 @app.get("/timetable")
 @login_required
 def timetable():
     sem, (tt,) = load((TT_SQL, (g.uid,)))
     if not sem:
         return redirect(url_for("setup"))
-    edit = None
-    if request.args.get("edit", "").isdigit():
-        edit = next((s for s in tt if s["id"] == int(request.args["edit"])), None)
+    cells, others = build_grid(tt)
     subjects = sorted({s["subject"] for s in tt}, key=str.lower)
-    return render_template("timetable.html", by_wd=slots_by_weekday(tt), edit=edit, subjects=subjects,
-                           onboarding=session.get("onboarding"), count=len(tt))
+    return render_template("timetable.html", cells=cells, others=others, subjects=subjects,
+                           days=GRID_DAYS, hours=GRID_HOURS, onboarding=session.get("onboarding"), count=len(tt))
 
 
 @app.post("/timetable/save")
 @login_required
 def timetable_save():
+    """Add a class at a grid position, or update an existing one (when id is given)."""
     f = request.form
     subject = " ".join(f.get("subject", "").split())[:60]
     ctype = f.get("class_type", "")
-    start, end = f.get("start_time", ""), f.get("end_time", "")
-    weekdays = sorted({int(w) for w in f.getlist("weekday") if w.isdigit() and 0 <= int(w) <= 6})
-    slot_id = f.get("id", "")
+    day, hour, slot_id = (int(f.get(k, "")) if re.fullmatch(r"[0-9]{1,9}", f.get(k, "")) else None
+                          for k in ("weekday", "hour", "id"))
+    span = SPAN.get(ctype)
     problem = None
     if not subject:
         problem = "Enter a subject name."
-    elif ctype not in TYPES:
+    elif not span:
         problem = "Choose a class type."
-    elif not TIME_RE.fullmatch(start) or not TIME_RE.fullmatch(end):
-        problem = "Enter start and end times."
-    elif end <= start:
-        problem = "End time must be after the start time."
-    elif not weekdays:
-        problem = "Pick at least one day."
+    elif day not in GRID_DAYS or hour not in GRID_HOURS:
+        problem = "Pick a slot on the timetable."
+    elif hour + span - 1 not in GRID_HOURS:
+        problem = "A practical needs two hours, so it can't start in the last slot."
+    else:
+        start, end = f"{hour:02d}:00", f"{hour + span - 1:02d}:50"
+        clash = db.one("SELECT subject FROM timetable WHERE user_id = ? AND weekday = ? AND id <> ? "
+                       "AND start_time < ? AND end_time > ?", (g.uid, day, slot_id or 0, end, start))
+        if clash:
+            problem = f"That overlaps with {clash['subject']} on {WEEKDAYS[day]}."
+            if span == 2:
+                problem += " A practical needs two free hours in a row."
     if problem:
         flash(problem, "error")
-        return redirect(url_for("timetable", edit=slot_id) if slot_id else url_for("timetable"))
+        return redirect(url_for("timetable"))
 
-    if slot_id.isdigit():
+    if slot_id:
         db.execute("UPDATE timetable SET weekday = ?, subject = ?, class_type = ?, start_time = ?, end_time = ? "
-                   "WHERE id = ? AND user_id = ?", (weekdays[0], subject, ctype, start, end, int(slot_id), g.uid))
-        flash("Class updated.", "ok")
+                   "WHERE id = ? AND user_id = ?", (day, subject, ctype, start, end, slot_id, g.uid))
     else:
-        args = []
-        for wd in weekdays:
-            args += [g.uid, wd, subject, ctype, start, end]
-        db.execute("INSERT INTO timetable (user_id, weekday, subject, class_type, start_time, end_time) VALUES "
-                   + ", ".join(["(?, ?, ?, ?, ?, ?)"] * len(weekdays)), args)
-        flash(f"Added {subject} on {len(weekdays)} day{'s' if len(weekdays) > 1 else ''}.", "ok")
-    return redirect(url_for("timetable"))
+        db.execute("INSERT INTO timetable (user_id, weekday, subject, class_type, start_time, end_time) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", (g.uid, day, subject, ctype, start, end))
+    return redirect(url_for("timetable", _anchor="grid"))
 
 
 @app.post("/timetable/<int:slot_id>/delete")
@@ -758,8 +796,7 @@ def timetable_delete(slot_id):
     # Marks for a deleted class are removed too, so they stop counting.
     db.batch([("DELETE FROM attendance WHERE user_id = ? AND timetable_id = ?", (g.uid, slot_id)),
               ("DELETE FROM timetable WHERE user_id = ? AND id = ?", (g.uid, slot_id))])
-    flash("Class removed.", "ok")
-    return redirect(url_for("timetable"))
+    return redirect(url_for("timetable", _anchor="grid"))
 
 
 # =============================================================================
