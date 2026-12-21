@@ -26,7 +26,8 @@
         {% if not d %}<td class="blank"></td>
         {% else %}
         <td class="{{ 'holiday' if d.holiday else 'quiet' if not d.slots }}{{ ' today' if d.date == today }}">
-          <a class="date" href="{{ url_for('attendance', date=d.date.isoformat()) }}" aria-label="{{ d.date|nice_date }}"><span>{{ d.date.strftime('%a') }} </span>{{ d.date.day }}</a>
+          {% if d.date <= today %}<a class="date" href="{{ url_for('attendance', date=d.date.isoformat()) }}" aria-label="{{ d.date|nice_date }}"><span>{{ d.date.strftime('%a') }} </span>{{ d.date.day }}</a>
+          {% else %}<span class="date"><span>{{ d.date.strftime('%a') }} </span>{{ d.date.day }}</span>{% endif %}
           <div class="marks">
             {% if d.holiday %}<div class="off">Holiday{% if d.reason %}<small>{{ d.reason }}</small>{% endif %}</div>{% endif %}
             {% for s in d.slots %}
@@ -45,5 +46,5 @@
   </table>
 </section>
 {% endfor %}
-<p class="muted small">Tap a date to change its marks.</p>
+<p class="muted small">Tap any date up to today to change its marks.</p>
 {% endblock %}

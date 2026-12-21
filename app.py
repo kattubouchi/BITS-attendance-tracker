@@ -57,6 +57,8 @@ REQ_PCT = int(REQUIRED * 100)
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+# The one Google account that can open /admin. Left empty, nobody can.
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip().casefold()
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 TYPES = {"lecture": "Lecture", "tutorial": "Tutorial", "practical": "Practical"}
@@ -223,23 +225,27 @@ def neighbor_class_day(d, step, by_wd, holidays, start, end):
 
 SEM_SQL = "SELECT * FROM semester WHERE user_id = ? AND is_active = 1 ORDER BY id DESC LIMIT 1"
 TT_SQL = "SELECT * FROM timetable WHERE user_id = ? ORDER BY weekday, start_time, id"
-HOL_SQL = "SELECT * FROM holidays WHERE user_id = ? ORDER BY date"
+# Semester dates and holidays are set by the admin and shared by every student.
+HOL_SQL = "SELECT date, reason FROM college_holidays ORDER BY date"
+COLLEGE_SQL = "SELECT start_date, end_date FROM college_semester WHERE id = 1"
 
 # Marks per subject/type for the active semester. Filters out marks that no longer
-# line up with the timetable (slot moved to another weekday) or fall on a holiday.
+# line up with the timetable (slot moved to another weekday), fall on a holiday, or are
+# for a day that hasn't come yet. Both ? around user_id are today's date.
 STATS_SQL = """
 SELECT t.subject, t.class_type,
        SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS present,
        COUNT(a.status) AS held,
-       SUM(CASE WHEN (a.status IS NOT NULL OR a.cancelled = 1) AND a.date >= ?
-                THEN 1 ELSE 0 END) AS settled_from_today
+       SUM(CASE WHEN (a.status IS NOT NULL OR a.cancelled = 1) AND a.date = ?
+                THEN 1 ELSE 0 END) AS settled_today
 FROM attendance a
 JOIN timetable t ON t.id = a.timetable_id AND t.user_id = a.user_id
 JOIN semester s  ON s.user_id = a.user_id AND s.is_active = 1
 WHERE a.user_id = ?
   AND a.date BETWEEN s.start_date AND s.end_date
   AND (CAST(strftime('%w', a.date) AS INTEGER) + 6) % 7 = t.weekday
-  AND a.date NOT IN (SELECT date FROM holidays WHERE user_id = a.user_id)
+  AND a.date <= ?
+  AND a.date NOT IN (SELECT date FROM college_holidays)
 GROUP BY t.subject, t.class_type
 """
 
@@ -279,8 +285,8 @@ def subject_breakdown(sem, timetable, holidays, stat_rows, t):
         e = entry(r)
         e["present"] += r["present"] or 0
         e["held"] += r["held"] or 0
-        # classes from today on that are already marked or cancelled aren't "remaining"
-        e["remaining"] -= r["settled_from_today"] or 0
+        # today's classes that are already marked or cancelled aren't "remaining"
+        e["remaining"] -= r["settled_today"] or 0
     out = []
     for key, name in BUCKETS:
         rows = []
@@ -321,7 +327,8 @@ def csrf_token():
 
 @app.context_processor
 def inject():
-    return {"csrf_token": csrf_token, "NAV": NAV, "asset_v": ASSET_V, "WEEKDAYS": WEEKDAYS,
+    nav = NAV + [("admin", "Admin")] if is_admin() else NAV
+    return {"csrf_token": csrf_token, "NAV": nav, "is_admin": is_admin(), "asset_v": ASSET_V, "WEEKDAYS": WEEKDAYS,
             "TYPES": TYPES, "REQ_PCT": REQ_PCT, "google_enabled": GOOGLE_ENABLED, "fmt_pct": fmt_pct}
 
 
@@ -348,14 +355,29 @@ def login_required(f):
     return wrapper
 
 
+def is_admin():
+    return bool(ADMIN_EMAIL and session.get("uid")) and session.get("email") == ADMIN_EMAIL
+
+
+def admin_required(f):
+    @wraps(f)
+    @login_required
+    def wrapper(*a, **kw):
+        if not is_admin():
+            abort(404)  # don't reveal the page to anyone else
+        return f(*a, **kw)
+    return wrapper
+
+
 def wants_json():
     return request.accept_mimetypes.best == "application/json"
 
 
-def start_session(uid, username):
+def start_session(uid, username, email):
+    """email must be one Google has verified (or ""), because it decides who is the admin."""
     session.clear()
     session.permanent = True
-    session.update(uid=uid, username=username, csrf=secrets.token_urlsafe(24))
+    session.update(uid=uid, username=username, email=email.casefold(), csrf=secrets.token_urlsafe(24))
 
 
 def safe_next(nxt):
@@ -478,7 +500,8 @@ def google_callback():
     sub, email = claims["sub"], claims.get("email", "")
     user = db.one(GOOGLE_USER_SQL, (sub,))
     user = user or create_google_user(sub, email)
-    start_session(user["id"], user["username"])
+    verified = str(claims.get("email_verified", "")).lower() == "true"
+    start_session(user["id"], user["username"], email if verified else "")
     return redirect(safe_next(flow.get("next")))
 
 
@@ -489,44 +512,23 @@ def logout():
 
 
 # =============================================================================
-# Setup (step 1: semester dates → step 2: timetable → step 3: holidays)
+# Joining the semester the admin has set
 # =============================================================================
-def read_semester_form():
-    s, e = parse_date(request.form.get("start_date")), parse_date(request.form.get("end_date"))
-    if not s or not e:
-        return None, None, "Enter both dates."
-    if e < s:
-        return None, None, "End date must be after the start date."
-    if (e - s).days > 400:
-        return None, None, "A semester can't be longer than 400 days."
-    return s, e, None
-
-
-@app.route("/setup", methods=["GET", "POST"])
+@app.get("/setup")
 @login_required
 def setup():
-    sem, _ = load()
+    """Put the student in the current semester, or ask them to wait until it's been set."""
+    sem, (college,) = load((COLLEGE_SQL, ()))
     if sem:
         return redirect(url_for("dashboard"))
-    error = None
-    if request.method == "POST":
-        s, e, error = read_semester_form()
-        if not error:
-            try:
-                db.execute("INSERT INTO semester (user_id, start_date, end_date, is_active) VALUES (?, ?, ?, 1)",
-                           (g.uid, s.isoformat(), e.isoformat()))
-            except db.IntegrityError:
-                pass  # double submit: a semester already exists
-            session["onboarding"] = True
-            return redirect(url_for("timetable"))
-    return render_template("setup.html", error=error, today=today())
-
-
-@app.get("/setup/done")
-@login_required
-def setup_done():
-    session.pop("onboarding", None)
-    return redirect(url_for("dashboard"))
+    if not college or parse_date(college[0]["end_date"]) < today():
+        return render_template("setup.html")
+    try:
+        db.execute("INSERT INTO semester (user_id, start_date, end_date, is_active) VALUES (?, ?, ?, 1)",
+                   (g.uid, college[0]["start_date"], college[0]["end_date"]))
+    except db.IntegrityError:
+        pass  # two tabs at once: already joined
+    return redirect(url_for("timetable"))
 
 
 # =============================================================================
@@ -537,8 +539,8 @@ def setup_done():
 def dashboard():
     t = today()
     sem, (tt, hol, stat_rows, marked) = load(
-        (TT_SQL, (g.uid,)), (HOL_SQL, (g.uid,)),
-        (STATS_SQL, (t.isoformat(), g.uid)), (MARKED_PER_DATE_SQL, (g.uid, t.isoformat())))
+        (TT_SQL, (g.uid,)), (HOL_SQL, ()),
+        (STATS_SQL, (t.isoformat(), g.uid, t.isoformat())), (MARKED_PER_DATE_SQL, (g.uid, t.isoformat())))
     if not sem:
         return redirect(url_for("setup"))
     holidays = {h["date"] for h in hol}
@@ -576,27 +578,30 @@ def mark_value(row):
 @app.get("/attendance")
 @login_required
 def attendance():
-    d = parse_date(request.args.get("date")) or today()
+    t = today()
+    d = parse_date(request.args.get("date")) or t
     sem, (tt, hol, marks) = load(
-        (TT_SQL, (g.uid,)), (HOL_SQL, (g.uid,)),
+        (TT_SQL, (g.uid,)), (HOL_SQL, ()),
         ("SELECT timetable_id, status, cancelled FROM attendance WHERE user_id = ? AND date = ?", (g.uid, d.isoformat())))
     if not sem:
         return redirect(url_for("setup"))
-    if d < sem["start"] or d > sem["end"]:  # keep navigation inside the semester
-        clamped = min(max(d, sem["start"]), sem["end"])
-        return redirect(url_for("attendance", date=clamped.isoformat()))
+    if t < sem["start"]:
+        return render_template("message.html", title="Semester hasn't started",
+                               text=f"You can mark attendance from {nice_date(sem['start'])}.")
+    last = min(t, sem["end"])  # classes can't be marked before they happen
+    if not sem["start"] <= d <= last:
+        return redirect(url_for("attendance", date=min(max(d, sem["start"]), last).isoformat()))
 
     holidays = {h["date"]: h["reason"] for h in hol}
     by_wd = slots_by_weekday(tt)
     status = {m["timetable_id"]: mark_value(m) for m in marks}
     iso = d.isoformat()
     slots = [] if iso in holidays else [{**s, "status": status.get(s["id"], "")} for s in by_wd[d.weekday()]]
-    t = today()
     return render_template(
-        "attendance.html", sem=sem, day=d, slots=slots, is_today=d == t, is_future=d > t,
+        "attendance.html", sem=sem, day=d, slots=slots, is_today=d == t, last=last,
         holiday=iso in holidays, holiday_reason=holidays.get(iso, ""),
-        prev_day=neighbor_class_day(d, -1, by_wd, holidays, sem["start"], sem["end"]),
-        next_day=neighbor_class_day(d, +1, by_wd, holidays, sem["start"], sem["end"]))
+        prev_day=neighbor_class_day(d, -1, by_wd, holidays, sem["start"], last),
+        next_day=neighbor_class_day(d, +1, by_wd, holidays, sem["start"], last))
 
 
 def build_report(sem, timetable, holidays, marks):
@@ -627,8 +632,9 @@ def build_report(sem, timetable, holidays, marks):
 @login_required
 def attendance_report():
     sem, (tt, hol, rows) = load(
-        (TT_SQL, (g.uid,)), (HOL_SQL, (g.uid,)),
-        ("SELECT date, timetable_id, status, cancelled FROM attendance WHERE user_id = ?", (g.uid,)))
+        (TT_SQL, (g.uid,)), (HOL_SQL, ()),
+        ("SELECT date, timetable_id, status, cancelled FROM attendance WHERE user_id = ? AND date <= ?",
+         (g.uid, today().isoformat())))
     if not sem:
         return redirect(url_for("setup"))
     marks = {(r["date"], r["timetable_id"]): mark_value(r) for r in rows}
@@ -660,9 +666,11 @@ def mark():
         abort(400, "Invalid date or status.")
     sem, (slot, hol) = load(
         ("SELECT weekday FROM timetable WHERE id = ? AND user_id = ?", (tid, g.uid)),
-        ("SELECT 1 AS x FROM holidays WHERE user_id = ? AND date = ?", (g.uid, d.isoformat())))
+        ("SELECT 1 AS x FROM college_holidays WHERE date = ?", (d.isoformat(),)))
     if not sem or not slot or hol or not (sem["start"] <= d <= sem["end"]) or slot[0]["weekday"] != d.weekday():
         abort(400, "That class isn't scheduled on this date.")
+    if d > today():
+        abort(400, "You can't mark a class before it happens.")
     db.execute(UPSERT_SQL, (g.uid, d.isoformat(), tid, *MARKS[raw]))
     if wants_json():
         return jsonify(ok=True, status=raw)
@@ -708,7 +716,7 @@ def timetable():
     cells, others = build_grid(tt)
     subjects = sorted({s["subject"] for s in tt}, key=str.lower)
     return render_template("timetable.html", cells=cells, others=others, subjects=subjects,
-                           days=GRID_DAYS, hours=GRID_HOURS, onboarding=session.get("onboarding"), count=len(tt))
+                           days=GRID_DAYS, hours=GRID_HOURS, count=len(tt))
 
 
 @app.post("/timetable/save")
@@ -776,59 +784,81 @@ def group_holidays(rows):
     return groups
 
 
-def holidays_page():
-    """Where holidays are managed: step 3 while setting up, otherwise inside Settings."""
-    return url_for("holidays" if session.get("onboarding") else "settings")
+# =============================================================================
+# Admin: semester dates and holidays for everyone
+# =============================================================================
+def read_semester_form():
+    s, e = parse_date(request.form.get("start_date")), parse_date(request.form.get("end_date"))
+    if not s or not e:
+        return None, None, "Enter both dates."
+    if e < s:
+        return None, None, "End date must be after the start date."
+    if (e - s).days > 400:
+        return None, None, "A semester can't be longer than 400 days."
+    return s, e, None
 
 
-@app.get("/holidays")
-@login_required
-def holidays():
-    """Step 3 of first-time setup. After that, holidays live in Settings."""
-    if not session.get("onboarding"):
-        return redirect(url_for("settings", _anchor="holidays"))
-    sem, (hol,) = load((HOL_SQL, (g.uid,)))
-    if not sem:
-        return redirect(url_for("setup"))
-    return render_template("holidays.html", sem=sem, groups=group_holidays(hol))
+@app.get("/admin")
+@admin_required
+def admin():
+    college, hol = db.batch([(COLLEGE_SQL, ()), (HOL_SQL, ())])
+    return render_template("admin.html", college=college.rows[0] if college.rows else None,
+                           groups=group_holidays(hol.rows))
 
 
-@app.post("/holidays/add")
-@login_required
-def holidays_add():
-    sem, _ = load()
-    if not sem:
-        return redirect(url_for("setup"))
+@app.post("/admin/semester")
+@admin_required
+def admin_semester():
+    s, e, error = read_semester_form()
+    if error:
+        flash(error, "error")
+        return redirect(url_for("admin"))
+    s, e = s.isoformat(), e.isoformat()
+    db.batch([
+        ("INSERT INTO college_semester (id, start_date, end_date) VALUES (1, ?, ?) "
+         "ON CONFLICT (id) DO UPDATE SET start_date = excluded.start_date, end_date = excluded.end_date", (s, e)),
+        # Overlapping dates are a correction, so students already in the semester follow it.
+        # Dates after a student's semester are a new one: they join it by resetting, which
+        # archives their old numbers first.
+        ("UPDATE semester SET start_date = ?, end_date = ? WHERE is_active = 1 AND end_date >= ?", (s, e, s)),
+    ])
+    flash("Semester dates saved for everyone.", "ok")
+    return redirect(url_for("admin"))
+
+
+@app.post("/admin/holidays/add")
+@admin_required
+def admin_holidays_add():
+    college = db.one(COLLEGE_SQL)
     a = parse_date(request.form.get("start_date"))
     b = parse_date(request.form.get("end_date")) or a
     reason = " ".join(request.form.get("reason", "").split())[:80]
-    if not a:
-        flash("Pick a date.", "error")
-        return redirect(holidays_page())
+    if not college or not a:
+        flash("Pick a date." if college else "Set the semester dates first.", "error")
+        return redirect(url_for("admin"))
     a, b = min(a, b), max(a, b)
-    a, b = max(a, sem["start"]), min(b, sem["end"])  # only days inside the semester matter
+    a, b = max(a, parse_date(college["start_date"])), min(b, parse_date(college["end_date"]))
     if a > b:
         flash("Those dates are outside the semester.", "error")
-        return redirect(holidays_page())
+        return redirect(url_for("admin"))
     days = list(iter_days(a, b))
     args = []
     for d in days:
-        args += [g.uid, d.isoformat(), reason]
-    db.execute("INSERT INTO holidays (user_id, date, reason) VALUES " + ", ".join(["(?, ?, ?)"] * len(days))
-               + " ON CONFLICT (user_id, date) DO UPDATE SET reason = excluded.reason", args)
-    flash(f"Added {len(days)} holiday{'s' if len(days) > 1 else ''}.", "ok")
-    return redirect(holidays_page())
+        args += [d.isoformat(), reason]
+    db.execute("INSERT INTO college_holidays (date, reason) VALUES " + ", ".join(["(?, ?)"] * len(days))
+               + " ON CONFLICT (date) DO UPDATE SET reason = excluded.reason", args)
+    flash(f"Added {len(days)} holiday{'s' if len(days) > 1 else ''} for everyone.", "ok")
+    return redirect(url_for("admin"))
 
 
-@app.post("/holidays/delete")
-@login_required
-def holidays_delete():
+@app.post("/admin/holidays/delete")
+@admin_required
+def admin_holidays_delete():
     a, b = parse_date(request.form.get("start_date")), parse_date(request.form.get("end_date"))
     if a and b:
-        db.execute("DELETE FROM holidays WHERE user_id = ? AND date BETWEEN ? AND ?",
-                   (g.uid, a.isoformat(), b.isoformat()))
+        db.execute("DELETE FROM college_holidays WHERE date BETWEEN ? AND ?", (a.isoformat(), b.isoformat()))
         flash("Holiday removed.", "ok")
-    return redirect(holidays_page())
+    return redirect(url_for("admin"))
 
 
 # =============================================================================
@@ -838,7 +868,7 @@ def holidays_delete():
 @login_required
 def settings():
     sem, (hol, past, account) = load(
-        (HOL_SQL, (g.uid,)),
+        (HOL_SQL, ()),
         ("SELECT * FROM semester WHERE user_id = ? AND is_active = 0 ORDER BY id DESC", (g.uid,)),
         ("SELECT ga.email FROM users u LEFT JOIN google_accounts ga ON ga.user_id = u.id WHERE u.id = ?", (g.uid,)))
     if not account:  # signed-in cookie for a user that no longer exists
@@ -847,28 +877,18 @@ def settings():
     for p in past:
         p["lt_pct"] = fmt_pct(p["lt_present"] / p["lt_held"] * 100 if p["lt_held"] else None)
         p["pr_pct"] = fmt_pct(p["pr_present"] / p["pr_held"] * 100 if p["pr_held"] else None)
+    if sem:
+        hol = [h for h in hol if sem["start_date"] <= h["date"] <= sem["end_date"]]
     return render_template("settings.html", sem=sem, groups=group_holidays(hol), past=past,
                            account=account[0], ended=bool(sem) and today() > sem["end"])
-
-
-@app.post("/settings/semester")
-@login_required
-def settings_semester():
-    s, e, error = read_semester_form()
-    if error:
-        flash(error, "error")
-    else:
-        db.execute("UPDATE semester SET start_date = ?, end_date = ? WHERE user_id = ? AND is_active = 1",
-                   (s.isoformat(), e.isoformat(), g.uid))
-        flash("Semester dates saved.", "ok")
-    return redirect(url_for("settings"))
 
 
 @app.post("/reset")
 @login_required
 def reset():
-    """Archive the semester (keeping final numbers) and wipe timetable, holidays, attendance."""
-    sem, (stat_rows,) = load((STATS_SQL, (today().isoformat(), g.uid)))
+    """Archive the semester (keeping final numbers) and wipe timetable and attendance."""
+    t = today().isoformat()
+    sem, (stat_rows,) = load((STATS_SQL, (t, g.uid, t)))
     if sem:
         final = {"lt": [0, 0], "pr": [0, 0]}  # bucket -> [present, held]
         for r in stat_rows:
@@ -876,13 +896,11 @@ def reset():
             final[BUCKET_OF[r["class_type"]]][1] += r["held"] or 0
         db.batch([
             ("DELETE FROM attendance WHERE user_id = ?", (g.uid,)),
-            ("DELETE FROM holidays WHERE user_id = ?", (g.uid,)),
             ("DELETE FROM timetable WHERE user_id = ?", (g.uid,)),
             ("UPDATE semester SET is_active = 0, archived_at = datetime('now'), lt_present = ?, lt_held = ?, "
              "pr_present = ?, pr_held = ? WHERE id = ? AND user_id = ?",
              (*final["lt"], *final["pr"], sem["id"], g.uid)),
         ])
-    session.pop("onboarding", None)
     return redirect(url_for("setup"))
 
 

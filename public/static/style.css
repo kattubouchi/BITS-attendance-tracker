@@ -54,7 +54,7 @@ p { margin: 8px 0; }
   .topbar { position: static; border: 0; padding-bottom: 0; }
   .tabs {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 0;
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0;
     background: var(--card); border-top: 1px solid var(--sep);
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
   }
@@ -148,7 +148,7 @@ input::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.6; }
 .day-links { display: flex; justify-content: center; gap: 8px; margin: 12px 0; }
 .report-link { margin-top: 24px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
-.month, #holidays { scroll-margin-top: 64px; }
+.month { scroll-margin-top: 64px; }
 .mark { padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; }
 .mark b { font-weight: 600; }
 .mark small { font-size: 11px; }
@@ -227,12 +227,6 @@ select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   .tt-cell { padding: 4px 3px; font-size: 10.5px; letter-spacing: -0.02em; border-radius: 6px; }
   .tt-cell small { font-size: 10px; }
 }
-
-/* ---------- setup steps ---------- */
-.steps { display: flex; gap: 8px; margin: 4px 0 8px; font-size: 13px; flex-wrap: wrap; }
-.steps span { padding: 4px 10px; border-radius: 999px; background: var(--card); color: var(--text-3); }
-.steps span.on { background: var(--blue); color: #fff; }
-.steps span.done { color: var(--text-2); }
 
 /* ---------- auth ---------- */
 .auth { max-width: 400px; margin: 8vh auto 0; }

@@ -5,7 +5,7 @@
 <div class="banner">
   <div><strong>Semester ended</strong> on {{ sem.end|nice_date }}. Start fresh when you're ready.</div>
   <form method="post" action="{{ url_for('reset') }}"
-        data-confirm="Archive this semester and clear your timetable, holidays and attendance?">
+        data-confirm="Archive this semester and clear your timetable and attendance?">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <button class="btn primary">Reset for new semester</button>
   </form>

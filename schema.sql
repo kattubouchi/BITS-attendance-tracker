@@ -43,12 +43,17 @@ CREATE TABLE IF NOT EXISTS timetable (
 );
 CREATE INDEX IF NOT EXISTS idx_timetable_user ON timetable(user_id, weekday);
 
-CREATE TABLE IF NOT EXISTS holidays (
-    id      INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL REFERENCES users(id),
-    date    TEXT    NOT NULL,                  -- YYYY-MM-DD
-    reason  TEXT    NOT NULL DEFAULT '',
-    UNIQUE (user_id, date)
+-- Set by the admin and shared by every student. Only one row, id = 1. Each student's
+-- own row in "semester" copies these dates when they join.
+CREATE TABLE IF NOT EXISTS college_semester (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    start_date TEXT    NOT NULL,
+    end_date   TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS college_holidays (
+    date   TEXT PRIMARY KEY,                   -- YYYY-MM-DD
+    reason TEXT NOT NULL DEFAULT ''
 );
 
 -- One row per slot-instance per date. status: 1 = present, 0 = absent, NULL = not marked.

@@ -1,16 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Set up semester{% endblock %}
+{% block title %}Semester not set{% endblock %}
 {% block content %}
-<div class="steps"><span class="on">1 Semester</span><span>2 Timetable</span><span>3 Holidays</span></div>
-<h1>New semester</h1>
-<p class="muted">When does your semester start and end? Attendance is tracked between these dates.</p>
-{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-<form method="post" class="card form">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="row2">
-    <label>Start date <input type="date" name="start_date" required value="{{ request.form.start_date or '' }}"></label>
-    <label>End date <input type="date" name="end_date" required value="{{ request.form.end_date or '' }}"></label>
-  </div>
-  <button class="btn primary block">Next: Timetable</button>
-</form>
+<div class="card empty">
+  <h2>Semester dates aren't set yet</h2>
+  {% if is_admin %}
+  <p class="muted">Set them for everyone on the admin page.</p>
+  <a class="btn primary" href="{{ url_for('admin') }}">Open Admin</a>
+  {% else %}
+  <p class="muted">You can add your timetable once the admin sets the next semester. Check back soon.</p>
+  {% endif %}
+</div>
 {% endblock %}

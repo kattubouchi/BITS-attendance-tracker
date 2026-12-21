@@ -2,13 +2,7 @@
 {% block title %}Timetable{% endblock %}
 {% macro hour_label(h) %}{{ h if h <= 12 else h - 12 }}:00{% endmacro %}
 {% block content %}
-{% if onboarding %}
-<div class="steps"><span class="done">1 Semester</span><span class="on">2 Timetable</span><span>3 Holidays</span></div>
-{% endif %}
-<div class="page-head">
-  <h1>Timetable</h1>
-  {% if onboarding %}<a class="btn primary" href="{{ url_for('holidays') }}">Next: Holidays</a>{% endif %}
-</div>
+<h1>Timetable</h1>
 <p class="muted">Tap an empty slot to add a class, or tap a class to change it. Lectures and tutorials take 1 hour, practicals take 2.</p>
 
 <div class="tt" id="grid">

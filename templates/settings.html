@@ -3,21 +3,22 @@
 {% block content %}
 <h1>Settings</h1>
 
-{% if sem %}
 <h2>Semester</h2>
-<form method="post" action="{{ url_for('settings_semester') }}" class="card form">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="row2">
-    <label>Start date <input type="date" name="start_date" required value="{{ sem.start_date }}"></label>
-    <label>End date <input type="date" name="end_date" required value="{{ sem.end_date }}"></label>
+{% if sem %}
+<div class="card list">
+  <div class="list-row"><span>Dates</span><strong>{{ sem.start|nice_date }} – {{ sem.end|nice_date }}</strong></div>
+  {% for h in groups %}
+  <div class="list-row">
+    <span>{{ h.reason or 'Holiday' }}</span>
+    <span class="muted">{{ h.start|nice_date }}{% if h.days > 1 %} – {{ h.end|nice_date }}{% endif %}</span>
   </div>
-  <button class="btn">Save dates</button>
-</form>
-
-<h2 id="holidays">Holidays</h2>
-{% include "_holidays.html" %}
+  {% else %}
+  <div class="list-row"><span class="muted">No holidays yet</span></div>
+  {% endfor %}
+</div>
+<p class="muted small">Dates and holidays are the same for everyone and set by the admin.</p>
 {% else %}
-<a class="btn primary block" href="{{ url_for('setup') }}">Set up a semester</a>
+<p class="muted">The semester dates haven't been set yet.</p>
 {% endif %}
 
 <h2>Account</h2>
@@ -46,10 +47,10 @@
 {% if sem %}
 <h2>Reset</h2>
 <div class="card form">
-  <p class="muted">Archives this semester's final numbers, then clears your timetable, holidays and attendance so you can set up the next one.
+  <p class="muted">Archives this semester's final numbers, then clears your timetable and attendance so you can set up the next one.
   {% if not ended %}<strong>Your semester hasn't ended yet.</strong>{% endif %}</p>
   <form method="post" action="{{ url_for('reset') }}"
-        data-confirm="{{ 'Your semester has not ended yet. ' if not ended }}Archive this semester and clear timetable, holidays and attendance? This can't be undone.">
+        data-confirm="{{ 'Your semester has not ended yet. ' if not ended }}Archive this semester and clear timetable and attendance? This can't be undone.">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <button class="btn {{ 'primary' if ended else 'danger' }} block">Reset for new semester</button>
   </form>

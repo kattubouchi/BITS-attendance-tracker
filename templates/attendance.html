@@ -9,7 +9,7 @@
     <div class="dow">{{ day.strftime('%A') }}{% if is_today %} <span class="pill">Today</span>{% endif %}</div>
     <label class="dmy">
       {{ day.day }} {{ day.strftime('%B %Y') }}
-      <input type="date" id="jump" value="{{ day.isoformat() }}" min="{{ sem.start_date }}" max="{{ sem.end_date }}" aria-label="Jump to date">
+      <input type="date" id="jump" value="{{ day.isoformat() }}" min="{{ sem.start_date }}" max="{{ last.isoformat() }}" aria-label="Jump to date">
     </label>
   </div>
   {% if next_day %}
@@ -23,7 +23,6 @@
 {% elif not slots %}
 <div class="card empty"><h2>No classes</h2><p class="muted">Nothing on your timetable for {{ day.strftime('%A') }}s.</p></div>
 {% else %}
-{% if is_future %}<p class="muted small center">This is a future date — present and absent marks here count as already held.</p>{% endif %}
 <ul class="card slots">
   {% for s in slots %}
   <li class="slot">

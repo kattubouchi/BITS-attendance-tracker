@@ -2,7 +2,8 @@
 
 Flask + SQLite attendance tracker for the 50% rule, tracked per subject, with
 **Lectures + Tutorials** and **Practicals** kept separate. Students sign in with Google, and
-each one only sees their own semester, timetable, holidays and marks.
+each one only sees their own timetable and marks. Semester dates and holidays are shared:
+the admin sets them once for everyone at `/admin`.
 
 ## Files
 
@@ -54,6 +55,7 @@ the repo** (Framework preset: *Other*, no build command). Before deploying, add
 | `TURSO_DATABASE_URL` | from step 1 |
 | `TURSO_AUTH_TOKEN` | from step 1 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from step 3, added after the first deploy |
+| `ADMIN_EMAIL` | the one Google account that can open `/admin`; sign out and back in after setting it |
 | `APP_TZ` *(optional)* | defaults to `Asia/Kolkata`; decides what "today" is |
 
 Or from the CLI: `npm i -g vercel && vercel && vercel env add SECRET_KEY ...  && vercel --prod`.
