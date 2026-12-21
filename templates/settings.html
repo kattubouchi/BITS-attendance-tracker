@@ -13,6 +13,9 @@
   </div>
   <button class="btn">Save dates</button>
 </form>
+
+<h2 id="holidays">Holidays</h2>
+{% include "_holidays.html" %}
 {% else %}
 <a class="btn primary block" href="{{ url_for('setup') }}">Set up a semester</a>
 {% endif %}

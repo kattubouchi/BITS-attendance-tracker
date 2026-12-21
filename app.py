@@ -63,7 +63,7 @@ TYPES = {"lecture": "Lecture", "tutorial": "Tutorial", "practical": "Practical"}
 BUCKET_OF = {"lecture": "lt", "tutorial": "lt", "practical": "pr"}
 BUCKETS = [("lt", "Lectures + Tutorials"), ("pr", "Practicals")]
 NAV = [("dashboard", "Dashboard"), ("attendance", "Attendance"), ("timetable", "Timetable"),
-       ("holidays", "Holidays"), ("settings", "Settings")]
+       ("settings", "Settings")]
 # Timetable grid: Monday–Saturday, hourly slots 8:00–8:50 … 18:00–18:50.
 # A practical fills two slots in a row (e.g. 14:00–15:50) but is still ONE class.
 GRID_DAYS = range(6)
@@ -776,14 +776,21 @@ def group_holidays(rows):
     return groups
 
 
+def holidays_page():
+    """Where holidays are managed: step 3 while setting up, otherwise inside Settings."""
+    return url_for("holidays" if session.get("onboarding") else "settings")
+
+
 @app.get("/holidays")
 @login_required
 def holidays():
+    """Step 3 of first-time setup. After that, holidays live in Settings."""
+    if not session.get("onboarding"):
+        return redirect(url_for("settings", _anchor="holidays"))
     sem, (hol,) = load((HOL_SQL, (g.uid,)))
     if not sem:
         return redirect(url_for("setup"))
-    return render_template("holidays.html", sem=sem, groups=group_holidays(hol),
-                           onboarding=session.get("onboarding"))
+    return render_template("holidays.html", sem=sem, groups=group_holidays(hol))
 
 
 @app.post("/holidays/add")
@@ -797,12 +804,12 @@ def holidays_add():
     reason = " ".join(request.form.get("reason", "").split())[:80]
     if not a:
         flash("Pick a date.", "error")
-        return redirect(url_for("holidays"))
+        return redirect(holidays_page())
     a, b = min(a, b), max(a, b)
     a, b = max(a, sem["start"]), min(b, sem["end"])  # only days inside the semester matter
     if a > b:
         flash("Those dates are outside the semester.", "error")
-        return redirect(url_for("holidays"))
+        return redirect(holidays_page())
     days = list(iter_days(a, b))
     args = []
     for d in days:
@@ -810,7 +817,7 @@ def holidays_add():
     db.execute("INSERT INTO holidays (user_id, date, reason) VALUES " + ", ".join(["(?, ?, ?)"] * len(days))
                + " ON CONFLICT (user_id, date) DO UPDATE SET reason = excluded.reason", args)
     flash(f"Added {len(days)} holiday{'s' if len(days) > 1 else ''}.", "ok")
-    return redirect(url_for("holidays"))
+    return redirect(holidays_page())
 
 
 @app.post("/holidays/delete")
@@ -821,7 +828,7 @@ def holidays_delete():
         db.execute("DELETE FROM holidays WHERE user_id = ? AND date BETWEEN ? AND ?",
                    (g.uid, a.isoformat(), b.isoformat()))
         flash("Holiday removed.", "ok")
-    return redirect(url_for("holidays"))
+    return redirect(holidays_page())
 
 
 # =============================================================================
@@ -830,7 +837,8 @@ def holidays_delete():
 @app.get("/settings")
 @login_required
 def settings():
-    sem, (past, account) = load(
+    sem, (hol, past, account) = load(
+        (HOL_SQL, (g.uid,)),
         ("SELECT * FROM semester WHERE user_id = ? AND is_active = 0 ORDER BY id DESC", (g.uid,)),
         ("SELECT ga.email FROM users u LEFT JOIN google_accounts ga ON ga.user_id = u.id WHERE u.id = ?", (g.uid,)))
     if not account:  # signed-in cookie for a user that no longer exists
@@ -839,7 +847,8 @@ def settings():
     for p in past:
         p["lt_pct"] = fmt_pct(p["lt_present"] / p["lt_held"] * 100 if p["lt_held"] else None)
         p["pr_pct"] = fmt_pct(p["pr_present"] / p["pr_held"] * 100 if p["pr_held"] else None)
-    return render_template("settings.html", sem=sem, past=past, account=account[0], ended=bool(sem) and today() > sem["end"])
+    return render_template("settings.html", sem=sem, groups=group_holidays(hol), past=past,
+                           account=account[0], ended=bool(sem) and today() > sem["end"])
 
 
 @app.post("/settings/semester")
